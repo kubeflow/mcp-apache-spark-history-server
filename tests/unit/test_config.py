@@ -103,6 +103,13 @@ class TestConfig(unittest.TestCase):
             self._config_with_servers({"staging": {"timeout": 10}})
         self.assertIn("No url set for server(s): staging", str(ctx.exception))
 
+    def test_empty_or_whitespace_url_is_rejected(self):
+        for url in ("", "   ", "\t\n"):
+            with self.subTest(url=url):
+                with self.assertRaises(ValueError) as ctx:
+                    self._config_with_servers({"staging": {"url": url}})
+                self.assertIn("No url set for server(s): staging", str(ctx.exception))
+
     def test_emr_server_without_url_is_allowed(self):
         arn = "arn:aws:emr:us-east-1:123:cluster/j-ABC"
         config = self._config_with_servers({"emr": {"emr_cluster_arn": arn}})

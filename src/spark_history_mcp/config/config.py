@@ -223,11 +223,12 @@ class Config(BaseSettings):
     @model_validator(mode="after")
     def _check_servers_have_url(self) -> "Config":
         # EMR servers get their URL at startup from emr_cluster_arn. Any other
-        # server without a url would only fail later, when its client is built.
+        # server without a url (or with an empty or whitespace-only one) would
+        # only fail later, when its client is built or on the first request.
         missing = [
             name
             for name, server in self.servers.items()
-            if not server.url and not server.emr_cluster_arn
+            if not (server.url or "").strip() and not server.emr_cluster_arn
         ]
         if missing:
             raise ValueError(
