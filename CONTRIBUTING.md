@@ -215,7 +215,6 @@ Include:
 ### 📝 Types of Documentation
 - **README.md**: Main project overview and quick start
 - **TESTING.md**: Comprehensive testing guide
-- **examples/integrations/**: AI agent integration examples
 - **Code comments**: Inline documentation for complex logic
 
 ### 🎨 Documentation Style
