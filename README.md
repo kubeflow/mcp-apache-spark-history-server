@@ -302,17 +302,6 @@ graph TB
     E -->|REST API| G
 ```
 
-### Connect an AI Agent
-
-| Agent | Transport | Guide |
-|-------|-----------|-------|
-| **Claude Desktop** | stdio | [Setup →](examples/integrations/claude-desktop/) |
-| **Claude Code** | stdio or streamable-http  | [Setup →](examples/integrations/claude-desktop/) |
-| **Kiro** | stdio or streamable-http | [Setup →](examples/integrations/kiro/) |
-| **LangGraph** | streamable-http | [Setup →](examples/integrations/langgraph/) |
-| **Strands Agents** | streamable-http | [Setup →](examples/integrations/strands-agents/) |
-| **Local / Inspector** | streamable-http | [Setup →](TESTING.md) |
-
 ### Available Tools (20)
 
 <details>
