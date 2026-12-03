@@ -1124,14 +1124,14 @@ def _calculate_executor_metrics(executors):
         "total_executors": len(executors),
         "active_executors": sum(1 for e in executors if e.is_active),
         "memory_used": sum(memory_used(e) for e in executors),
-        "disk_used": sum(e.disk_used for e in executors),
-        "completed_tasks": sum(e.completed_tasks for e in executors),
-        "failed_tasks": sum(e.failed_tasks for e in executors),
-        "total_duration": sum(e.total_duration for e in executors),
-        "total_gc_time": sum(e.total_gc_time for e in executors),
-        "total_input_bytes": sum(e.total_input_bytes for e in executors),
-        "total_shuffle_read": sum(e.total_shuffle_read for e in executors),
-        "total_shuffle_write": sum(e.total_shuffle_write for e in executors),
+        "disk_used": sum(e.disk_used or 0 for e in executors),
+        "completed_tasks": sum(e.completed_tasks or 0 for e in executors),
+        "failed_tasks": sum(e.failed_tasks or 0 for e in executors),
+        "total_duration": sum(e.total_duration or 0 for e in executors),
+        "total_gc_time": sum(e.total_gc_time or 0 for e in executors),
+        "total_input_bytes": sum(e.total_input_bytes or 0 for e in executors),
+        "total_shuffle_read": sum(e.total_shuffle_read or 0 for e in executors),
+        "total_shuffle_write": sum(e.total_shuffle_write or 0 for e in executors),
     }
 
 

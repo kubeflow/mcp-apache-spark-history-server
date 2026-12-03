@@ -453,6 +453,46 @@ class TestTools(unittest.TestCase):
         self.assertEqual(result["memory_used"], 7)
         self.assertEqual(result["disk_used"], 11)
 
+    def test_calculate_executor_metrics_handles_none_numeric_fields(self):
+        """Test executor summary handles executors with None numeric fields."""
+        sparse_executor = MagicMock()
+        sparse_executor.is_active = None
+        sparse_executor.memory_metrics = None
+        sparse_executor.disk_used = None
+        sparse_executor.completed_tasks = None
+        sparse_executor.failed_tasks = None
+        sparse_executor.total_duration = None
+        sparse_executor.total_gc_time = None
+        sparse_executor.total_input_bytes = None
+        sparse_executor.total_shuffle_read = None
+        sparse_executor.total_shuffle_write = None
+
+        populated_executor = MagicMock()
+        populated_executor.is_active = True
+        populated_executor.memory_metrics = None
+        populated_executor.disk_used = 10
+        populated_executor.completed_tasks = 4
+        populated_executor.failed_tasks = 1
+        populated_executor.total_duration = 500
+        populated_executor.total_gc_time = 25
+        populated_executor.total_input_bytes = 100
+        populated_executor.total_shuffle_read = 200
+        populated_executor.total_shuffle_write = 300
+
+        result = _calculate_executor_metrics([sparse_executor, populated_executor])
+
+        self.assertEqual(result["total_executors"], 2)
+        self.assertEqual(result["active_executors"], 1)
+        self.assertEqual(result["memory_used"], 0)
+        self.assertEqual(result["disk_used"], 10)
+        self.assertEqual(result["completed_tasks"], 4)
+        self.assertEqual(result["failed_tasks"], 1)
+        self.assertEqual(result["total_duration"], 500)
+        self.assertEqual(result["total_gc_time"], 25)
+        self.assertEqual(result["total_input_bytes"], 100)
+        self.assertEqual(result["total_shuffle_read"], 200)
+        self.assertEqual(result["total_shuffle_write"], 300)
+
     # Tests for list_applications tool
     def test_list_applications_no_filter(self):
         """Test application listing without filters"""
