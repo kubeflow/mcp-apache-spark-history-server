@@ -9,43 +9,16 @@
 
 Connect AI agents and engineers to Apache Spark History Server for job analysis, performance comparison, and failure investigation. [Watch the demo video →](https://www.youtube.com/watch?v=e3P_2_RiUHw)
 
+> **Before you start:** You need the URL of a reachable Spark History Server, such as `http://spark-history.kubeflow.org:18080`. To inspect a running application, you can connect to its Spark driver UI instead.
+
 ## Two Interfaces
 
 | | [SHS CLI (`shs`)](#shs-cli-shs) | [MCP Server](#mcp-server) |
 |---|---|---|
-| **Best for** | Engineers, shell scripts, CI/CD, coding agents | AI agents and MCP-compatible clients |
-| **Runtime** | Single static Go binary | Python 3.12+, `uv` |
-| **Docs** | [CLI Guide](skills/cli/README.md) | [Configuration & Prompts](docs/configuration.md) |
-
-## Architecture
-
-```mermaid
-graph TB
-    subgraph Clients
-        A[🤖 AI Agent / LLM]
-        B[👩‍💻 Engineer / Script / CI]
-        C[🔧 Coding Agent - Claude Code / Kiro]
-    end
-
-    subgraph "Kubeflow Spark AI Toolkit"
-        D[⚡ MCP Server]
-        E[🛠️ CLI - shs]
-    end
-
-    subgraph "Spark History Servers"
-        F[🔥 Production]
-        G[🔥 Staging / Dev]
-    end
-
-    A -->|MCP Protocol| D
-    B -->|Terminal commands| E
-    C -->|shs skill file| E
-
-    D -->|REST API| F
-    D -->|REST API| G
-    E -->|REST API| F
-    E -->|REST API| G
-```
+| **For** | Engineers, shell scripts, CI/CD, coding agents | AI agents and MCP-compatible clients |
+| **Mental model** | "I know the command I want to run" | "Agent, investigate this Spark app" |
+| **Install** | Single static binary — no dependencies | Python 3.12+, uv |
+| **Get started** | [CLI docs →](skills/cli/README.md) | [MCP docs →](#mcp-server) |
 
 ## SHS CLI (`shs`)
 
@@ -64,22 +37,13 @@ See the [CLI documentation](skills/cli/README.md) for installation and full usag
 
 ## MCP Server
 
-An [MCP](https://modelcontextprotocol.io/) server published on [PyPI](https://pypi.org/project/mcp-apache-spark-history-server/) that exposes Spark History Server data as tools and guided prompts. Supports MCP protocol versions `2026-07-28` and `2025-11-25` (and earlier) automatically.
+An [MCP](https://modelcontextprotocol.io/) server published on [PyPI](https://pypi.org/project/mcp-apache-spark-history-server/) that exposes Spark History Server data as tools and guided prompts.
 
-### Install
-
-```bash
-# Run directly without installing
-uvx --from mcp-apache-spark-history-server spark-mcp
-
-# Or install globally
-uv tool install mcp-apache-spark-history-server
-spark-mcp
-```
+Connection refused, TLS or authentication error? See [Troubleshooting](TROUBLESHOOTING.md) and [Configuration](docs/configuration.md).
 
 ### Coding Agent Integration
 
-Register the server over **stdio** via `uvx` (defaults to `http://localhost:18080` when no config file is present):
+Register the server over **stdio** via `uvx`. Set `SHS_SERVERS__LOCAL__URL` to a Spark History Server reachable from your machine. Keep `http://localhost:18080` when it is running locally:
 
 ```bash
 # Claude Code
@@ -96,6 +60,17 @@ kiro-cli mcp add --name spark-history --command uvx \
 Verify with `claude mcp list` or `kiro-cli mcp list`, then ask your agent to *"list the available Spark applications."*
 
 For `config.yaml` options, config resolution order, `SHS_*` environment variables, multi-server routing, [live Spark UI](docs/configuration.md#running-applications-live-spark-ui), and custom CA bundles, see [docs/configuration.md](docs/configuration.md).
+
+### Other MCP clients
+
+```bash
+# Run directly without installing
+uvx --from mcp-apache-spark-history-server spark-mcp
+
+# Or install globally
+uv tool install mcp-apache-spark-history-server
+spark-mcp
+```
 
 ### Available Tools (20)
 
@@ -162,6 +137,9 @@ See [Using Prompts](docs/configuration.md#using-prompts) for Claude Code and Kir
 
 ## Screenshots
 
+<details>
+<summary>View screenshots</summary>
+
 ### Get Spark Application
 
 ![Get Application](screenshots/get-application.png)
@@ -170,15 +148,28 @@ See [Using Prompts](docs/configuration.md#using-prompts) for Claude Code and Kir
 
 ![Job Comparison](screenshots/job-compare.png)
 
+</details>
+
 ## Kubernetes Deployment
 
-Deploy the MCP server using the bundled Helm chart:
+Deploy the MCP server using Helm:
 
 ```bash
 helm install spark-history-mcp ./deploy/kubernetes/helm/mcp-apache-spark-history-server/
+
+# Production configuration
+helm install spark-history-mcp ./deploy/kubernetes/helm/mcp-apache-spark-history-server/ \
+  --set replicaCount=3 \
+  --set autoscaling.enabled=true
 ```
 
-See [deploy/kubernetes/helm/README.md](deploy/kubernetes/helm/README.md) for production values, auth, autoscaling, and `kubectl port-forward` instructions.
+See [`deploy/kubernetes/helm/`](deploy/kubernetes/helm/) for full configuration options.
+
+When deployed in Kubernetes, connect Claude Desktop via `mcp-remote`:
+
+```bash
+kubectl port-forward svc/spark-history-mcp 18888:18888
+```
 
 ## AWS Integration
 

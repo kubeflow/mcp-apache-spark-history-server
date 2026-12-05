@@ -35,6 +35,10 @@ If none exist, the server starts with built-in defaults (`http://localhost:18080
 
 > **Tip for MCP clients:** When launched by an MCP client (Claude Code, Claude Desktop, Kiro, etc.), the working directory is not guaranteed, so `./config.yaml` may not be found. Prefer `--config` / `SHS_MCP_CONFIG`, or place the file at `~/.config/spark-mcp/config.yaml`.
 
+## Protocol Compatibility
+
+The server negotiates the MCP protocol version with each client automatically. It supports protocol versions `2026-07-28`, `2025-11-25`, and earlier supported versions. No configuration is required.
+
 ## Environment Variables
 
 Any configuration value can be overridden with environment variables. Nesting levels are separated by a **double underscore** (`__`), so server and field names may contain single underscores (for example, `SHS_SERVERS__MY_SERVER__URL` maps to `servers.my_server.url`):
