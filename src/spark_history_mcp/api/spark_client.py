@@ -24,6 +24,8 @@ import inspect
 import threading
 from typing import Callable, List, Optional
 
+from urllib3.util import Retry
+
 from spark_history_mcp.api_client.api.default_api import DefaultApi
 from spark_history_mcp.api_client.api_client import ApiClient
 from spark_history_mcp.api_client.configuration import Configuration
@@ -46,6 +48,12 @@ from spark_history_mcp.config.config import ServerConfig
 
 _DEFAULT_QUANTILES = "0.05, 0.25, 0.5, 0.75, 0.95"
 _PROXY_URL = "socks5h://localhost:8157"
+
+# urllib3's default, Retry(3), also retries reads, so one slow History Server
+# call could hold a tool for several timeouts in a row. Retry only failures to
+# connect (the request never reached the server) and fail fast once a request
+# was sent: a read that timed out is likely to time out again.
+_RETRIES = Retry(total=3, read=0)
 
 
 class AttemptRequiredError(Exception):
@@ -135,6 +143,7 @@ class SparkRestClient:
             host=self.base_url,
             verify_ssl=self.verify_ssl,
             ssl_ca_cert=self.ssl_ca_cert,
+            retries=_RETRIES,
         )
 
         # Keep "/" unescaped in path parameters so a composite application id

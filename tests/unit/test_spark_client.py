@@ -1,5 +1,14 @@
+import socket
+import threading
+import time
 import unittest
 from unittest.mock import MagicMock, patch
+
+from urllib3.exceptions import (
+    MaxRetryError,
+    NewConnectionError,
+    ReadTimeoutError,
+)
 
 from spark_history_mcp.api.spark_client import SparkRestClient
 from spark_history_mcp.api_client.exceptions import (
@@ -355,6 +364,85 @@ class TestCookieAuth(unittest.TestCase):
 
         with self.assertRaises(UnauthorizedException):
             self.client.list_jobs("app-1")
+
+
+class TestRetries(unittest.TestCase):
+    """A History Server read that timed out is not retried (#233)."""
+
+    def _retries(self, client):
+        return client._api.api_client.rest_client.pool_manager.connection_pool_kw[
+            "retries"
+        ]
+
+    def test_pool_uses_configured_retries(self):
+        client = SparkRestClient(ServerConfig(url="http://spark-history-server:18080"))
+        retries = self._retries(client)
+        self.assertEqual(retries.read, 0)
+        self.assertEqual(retries.total, 3)
+
+    def test_proxy_pool_uses_configured_retries(self):
+        client = SparkRestClient(
+            ServerConfig(url="http://spark-history-server:18080", use_proxy=True)
+        )
+        self.assertEqual(self._retries(client).read, 0)
+
+    def test_read_timeout_is_not_retried(self):
+        client = SparkRestClient(ServerConfig(url="http://spark-history-server:18080"))
+        error = ReadTimeoutError(None, "/api/v1/applications", "timed out")
+
+        with self.assertRaises(MaxRetryError) as ctx:
+            self._retries(client).increment(
+                method="GET", url="/api/v1/applications", error=error
+            )
+        self.assertIs(ctx.exception.reason, error)
+
+    def test_connection_error_is_still_retried(self):
+        client = SparkRestClient(ServerConfig(url="http://spark-history-server:18080"))
+        error = NewConnectionError(None, "connection refused")
+
+        retries = self._retries(client).increment(
+            method="GET", url="/api/v1/applications", error=error
+        )
+        self.assertEqual(retries.total, 2)
+
+    def test_unresponsive_server_times_out_once(self):
+        """A server that accepts but never answers costs one timeout, not four."""
+        listener = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+        listener.bind(("127.0.0.1", 0))
+        listener.listen(8)
+        listener.settimeout(0.1)
+        port = listener.getsockname()[1]
+        accepted = []
+        stop = threading.Event()
+
+        def accept_and_hang():
+            while not stop.is_set():
+                try:
+                    conn, _ = listener.accept()
+                except socket.timeout:
+                    continue
+                accepted.append(conn)
+
+        server = threading.Thread(target=accept_and_hang, daemon=True)
+        server.start()
+        try:
+            client = SparkRestClient(ServerConfig(url=f"http://127.0.0.1:{port}"))
+            client.timeout = 0.5
+
+            started = time.monotonic()
+            with self.assertRaises(MaxRetryError) as ctx:
+                client.list_applications()
+            elapsed = time.monotonic() - started
+
+            self.assertIsInstance(ctx.exception.reason, ReadTimeoutError)
+            self.assertLess(elapsed, 1.5)
+        finally:
+            stop.set()
+            server.join()
+            listener.close()
+            for conn in accepted:
+                conn.close()
+        self.assertEqual(len(accepted), 1)
 
 
 if __name__ == "__main__":
