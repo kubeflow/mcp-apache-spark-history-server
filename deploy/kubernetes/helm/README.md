@@ -502,7 +502,7 @@ spec:
 
 ## 📚 Additional Resources
 
-- [Kubernetes Documentation](../../../README.md#-kubernetes-deployment) - Detailed K8s deployment guide
+- [Kubernetes Documentation](../../../README.md#kubernetes-deployment) - Detailed K8s deployment guide
 - [Values Reference](mcp-apache-spark-history-server/values.yaml) - Complete values documentation
 - [Templates](mcp-apache-spark-history-server/templates/) - Kubernetes manifest templates
 - [Examples](#common-configuration-examples) - Real-world configuration examples
@@ -516,4 +516,4 @@ Contributions to the Helm chart are welcome:
 - Testing enhancements
 - Bug fixes
 
-See the main project [Contributing Guide](../../../README.md#-contributing) for details.
+See the main project [Contributing Guide](../../../CONTRIBUTING.md) for details.
