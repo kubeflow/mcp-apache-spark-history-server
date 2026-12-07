@@ -108,6 +108,43 @@ tasks:
         echo "Running e2e tests..."
         "{{.UV}}" run pytest tests/e2e.py -v
 
+  test-conformance:
+    desc: Run the MCP conformance suite against the MCP server
+    deps: [check-uv]
+    vars:
+      CONFORMANCE_VERSION: '{{.CONFORMANCE_VERSION | default "0.2.0-alpha.12"}}'
+      # Only the scenarios that apply to this server. The others need the
+      # suite's fixture tools, prompts and resources (test_image,
+      # test_prompt_with_arguments, ...). tools-call-simple-text and
+      # tools-call-error are left out because they also pass on an
+      # "unknown tool" reply (modelcontextprotocol/conformance#515, #604).
+      # None of these scenarios calls a tool, so no Spark History Server is
+      # needed.
+      SCENARIOS: >-
+        server-initialize
+        server-session-lifecycle
+        ping
+        tools-list
+        resources-list
+        prompts-list
+        server-sse-multiple-streams
+        dns-rebinding-protection
+    cmds:
+      - defer:
+          task: stop-all
+      - echo "Starting MCP server (config tests/config-e2e.yaml)..."
+      - task: start-mcp-bg
+        vars:
+          CONFIG: tests/config-e2e.yaml
+      - |
+        status=0
+        for scenario in {{.SCENARIOS}}; do
+          npx -y "@modelcontextprotocol/conformance@{{.CONFORMANCE_VERSION}}" server \
+            --url http://localhost:18888/mcp --spec-version 2025-11-25 \
+            --scenario "$scenario" || status=1
+        done
+        exit $status
+
   security:
     desc: Run security scan with bandit
     deps: [check-uv]

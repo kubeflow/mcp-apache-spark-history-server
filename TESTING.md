@@ -102,6 +102,17 @@ Once the MCP Inspector opens in your browser (http://localhost:6274), you can:
 - [ ] No errors in any tool execution
 - [ ] Upstream stage optimizations work (no overwhelming data)
 
+## 📐 MCP Conformance
+
+`task test-conformance` runs the official [MCP conformance suite](https://github.com/modelcontextprotocol/conformance)
+against the server over streamable HTTP. It needs Node.js but no Spark History
+Server, since none of the scenarios it runs calls a tool. CI runs it on every
+pull request.
+
+```bash
+task test-conformance
+```
+
 ## 🛠️ Troubleshooting
 
 ### Common Issues
