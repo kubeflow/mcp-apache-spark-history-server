@@ -8,7 +8,7 @@ from concurrent.futures import ThreadPoolExecutor, as_completed
 from typing import Any, Callable, Dict, List, Optional, Tuple
 
 from spark_history_mcp.api.spark_client import SparkRestClient
-from spark_history_mcp.api_client.exceptions import ApiException
+from spark_history_mcp.api_client.exceptions import ApiException, NotFoundException
 
 logger = logging.getLogger(__name__)
 
@@ -83,7 +83,14 @@ class ApplicationDiscovery:
     def _is_expired(self, entry: Dict) -> bool:
         return time.time() - entry["last_updated"] > self.ttl
 
-    def find_application_servers(self, app_id: str) -> List[str]:
+    def find_application_servers(
+        self, app_id: str, errors: Optional[Dict[str, str]] = None
+    ) -> List[str]:
+        """Servers that have ``app_id``.
+
+        Only a 404 means the application is not on a server. Any other failure
+        (unreachable, timeout, auth, 5xx) is added to ``errors`` when given.
+        """
         if app_id in self._cache and not self._is_expired(self._cache[app_id]):
             return self._cache[app_id]["servers"]
 
@@ -93,11 +100,15 @@ class ApplicationDiscovery:
             try:
                 client.get_application(app_id)
                 servers.append(server_name)
+            except NotFoundException:
+                logger.debug(f"Application '{app_id}' not found on '{server_name}'")
             except Exception as e:
-                logger.debug(
-                    f"Application '{app_id}' not found on server '{server_name}': {e}"
+                message = " ".join(error_text(e).split())
+                logger.warning(
+                    f"Could not check server '{server_name}' for '{app_id}': {message}"
                 )
-                continue
+                if errors is not None:
+                    errors[server_name] = message
 
         # Only remember where an application was found. A miss is often
         # transient (the History Server has not picked up the event log yet, or
@@ -118,9 +129,16 @@ class ApplicationDiscovery:
                 raise ValueError(f"Server '{server_name}' not found")
             return self.clients[server_name], server_name
 
-        servers = self.find_application_servers(app_id)
+        errors: Dict[str, str] = {}
+        servers = self.find_application_servers(app_id, errors)
         if not servers:
-            raise ValueError(f"Application '{app_id}' not found on any server")
+            message = f"Application '{app_id}' not found on any server"
+            if errors:
+                unchecked = "; ".join(
+                    f"'{name}': {err}" for name, err in errors.items()
+                )
+                message += f". Could not check {len(errors)} server(s): {unchecked}"
+            raise ValueError(message)
 
         chosen_server = servers[0]
         return self.clients[chosen_server], chosen_server

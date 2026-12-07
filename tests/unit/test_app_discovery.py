@@ -4,7 +4,7 @@ from unittest.mock import MagicMock, patch
 
 import pytest
 
-from spark_history_mcp.api_client.exceptions import NotFoundException
+from spark_history_mcp.api_client.exceptions import ApiException, NotFoundException
 from spark_history_mcp.utils.utils import ApplicationDiscovery
 
 
@@ -79,3 +79,37 @@ def test_expired_hit_is_dropped_when_app_is_gone():
         assert discovery.find_application_servers("app-1") == []
 
     assert "app-1" not in discovery._cache
+
+
+def test_unreachable_server_is_named_in_the_not_found_error():
+    """An agent must not be told the app id is wrong when the server is down."""
+    down = MagicMock()
+    down.get_application.side_effect = ConnectionError("connection refused")
+    discovery = ApplicationDiscovery({"missing": _client(False), "down": down})
+
+    with pytest.raises(ValueError) as exc_info:
+        discovery.get_client_for_app("app-1")
+
+    message = str(exc_info.value)
+    assert "not found on any server" in message
+    assert "Could not check 1 server(s): 'down': connection refused" in message
+    assert "'missing'" not in message
+
+
+@pytest.mark.parametrize("status", [401, 403, 500])
+def test_http_errors_other_than_404_are_reported(status):
+    client = MagicMock()
+    client.get_application.side_effect = ApiException(status=status, reason="boom")
+    discovery = ApplicationDiscovery({"local": client})
+
+    with pytest.raises(ValueError, match=rf"'local': \({status}\) Reason: boom"):
+        discovery.get_client_for_app("app-1")
+
+
+def test_app_on_one_server_is_found_while_another_is_down():
+    down = MagicMock()
+    down.get_application.side_effect = ConnectionError("connection refused")
+    up = _client(True)
+    discovery = ApplicationDiscovery({"down": down, "up": up})
+
+    assert discovery.get_client_for_app("app-1") == (up, "up")
