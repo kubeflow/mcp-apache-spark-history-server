@@ -28,6 +28,11 @@ func aggStages(stages []client.StageData, jobStageIDs map[int]bool) stageAggrega
 		if (jobStageIDs != nil && !jobStageIDs[sid]) || seen[sid] {
 			continue
 		}
+		// A skipped stage reused an earlier stage's shuffle output and never ran,
+		// though it still reports the task count it would have had.
+		if util.Deref(s.Status) == client.StageDataStatusSKIPPED {
+			continue
+		}
 		seen[sid] = true
 		a.Count++
 		a.Tasks += util.Deref(s.NumTasks)

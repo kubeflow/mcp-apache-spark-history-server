@@ -147,8 +147,8 @@ compare_sql6: |
                   A       B        Delta
   Duration:       1.659s  999ms    -660ms
   Jobs:           7       6        -1
-  Stages:         25      14       -11
-  Tasks:          47      20       -27
+  Stages:         7       6        -1
+  Tasks:          11      8        -3
   Stage Time:     1.188s  522ms    -666ms
   Input:          5.3 MB  5.3 MB   +0 B
   Shuffle Read:   7.2 MB  53.4 KB  -7.2 MB
@@ -165,8 +165,8 @@ compare_sql8: |
                   A        B        Delta
   Duration:       2.689s   2.217s   -472ms
   Jobs:           3        3        +0
-  Stages:         4        4        +0
-  Tasks:          9        9        +0
+  Stages:         3        3        +0
+  Tasks:          7        7        +0
   Stage Time:     2.584s   2.115s   -469ms
   Input:          0 B      0 B      +0 B
   Shuffle Read:   57.8 MB  57.8 MB  +23.7 KB
@@ -197,8 +197,8 @@ sql6_summary_app1: |
   Running Jobs:  
 
   Aggregate Stage Metrics:
-    Stages:        25
-    Tasks:         47
+    Stages:        7
+    Tasks:         11
     Input:         5.3 MB
     Shuffle Read:  7.2 MB
     Shuffle Write: 7.2 MB
@@ -226,8 +226,8 @@ sql6_summary_app2: |
   Running Jobs:  
 
   Aggregate Stage Metrics:
-    Stages:        14
-    Tasks:         20
+    Stages:        6
+    Tasks:         8
     Input:         5.3 MB
     Shuffle Read:  53.4 KB
     Shuffle Write: 42.0 KB
