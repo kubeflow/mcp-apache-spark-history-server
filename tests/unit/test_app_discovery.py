@@ -3,9 +3,10 @@
 from unittest.mock import MagicMock, patch
 
 import pytest
+import urllib3
 
 from spark_history_mcp.api_client.exceptions import ApiException, NotFoundException
-from spark_history_mcp.utils.utils import ApplicationDiscovery
+from spark_history_mcp.utils.utils import ApplicationDiscovery, check_failure_reason
 
 
 def _not_found(*_args, **_kwargs):
@@ -81,29 +82,58 @@ def test_expired_hit_is_dropped_when_app_is_gone():
     assert "app-1" not in discovery._cache
 
 
-def test_unreachable_server_is_named_in_the_not_found_error():
-    """An agent must not be told the app id is wrong when the server is down."""
+def test_unchecked_server_makes_existence_unknown_not_missing():
+    """An agent must not be told the app id is wrong when a server is down."""
     down = MagicMock()
     down.get_application.side_effect = ConnectionError("connection refused")
-    discovery = ApplicationDiscovery({"missing": _client(False), "down": down})
+    forbidden = MagicMock()
+    forbidden.get_application.side_effect = ApiException(status=403, reason="Forbidden")
+    discovery = ApplicationDiscovery(
+        {"missing": _client(False), "prod": down, "emr": forbidden}
+    )
 
     with pytest.raises(ValueError) as exc_info:
         discovery.get_client_for_app("app-1")
 
-    message = str(exc_info.value)
-    assert "not found on any server" in message
-    assert "Could not check 1 server(s): 'down': connection refused" in message
-    assert "'missing'" not in message
+    assert str(exc_info.value) == (
+        "Could not determine whether application 'app-1' exists. "
+        "Could not check 2 servers: 'prod': connection failed; 'emr': HTTP 403 Forbidden"
+    )
 
 
-@pytest.mark.parametrize("status", [401, 403, 500])
-def test_http_errors_other_than_404_are_reported(status):
-    client = MagicMock()
-    client.get_application.side_effect = ApiException(status=status, reason="boom")
-    discovery = ApplicationDiscovery({"local": client})
+_POOL = urllib3.HTTPConnectionPool("localhost", 18080)
 
-    with pytest.raises(ValueError, match=rf"'local': \({status}\) Reason: boom"):
-        discovery.get_client_for_app("app-1")
+
+@pytest.mark.parametrize(
+    ("error", "reason"),
+    [
+        (
+            ApiException(status=500, reason="Internal Server Error"),
+            "HTTP 500 Internal Server Error",
+        ),
+        (ApiException(status=401, reason="Unauthorized"), "HTTP 401 Unauthorized"),
+        # NewConnectionError subclasses ConnectTimeoutError: a refused
+        # connection must not be reported as a timeout.
+        (
+            urllib3.exceptions.MaxRetryError(
+                _POOL, "/api", urllib3.exceptions.NewConnectionError(_POOL, "refused")
+            ),
+            "connection failed",
+        ),
+        (
+            urllib3.exceptions.MaxRetryError(
+                _POOL,
+                "/api",
+                urllib3.exceptions.ReadTimeoutError(_POOL, "/api", "read timed out"),
+            ),
+            "timed out",
+        ),
+        (TimeoutError(), "timed out"),
+        (RuntimeError("boom"), "RuntimeError"),
+    ],
+)
+def test_check_failure_reason_is_short(error, reason):
+    assert check_failure_reason(error) == reason
 
 
 def test_app_on_one_server_is_found_while_another_is_down():

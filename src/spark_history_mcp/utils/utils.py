@@ -7,6 +7,8 @@ import time
 from concurrent.futures import ThreadPoolExecutor, as_completed
 from typing import Any, Callable, Dict, List, Optional, Tuple
 
+import urllib3
+
 from spark_history_mcp.api.spark_client import SparkRestClient
 from spark_history_mcp.api_client.exceptions import ApiException, NotFoundException
 
@@ -21,6 +23,19 @@ def error_text(exc: BaseException) -> str:
             text += f"HTTP response body: {exc.body}\n"
         return text
     return str(exc)
+
+
+def check_failure_reason(exc: BaseException) -> str:
+    """Short reason a server could not be checked, e.g. ``HTTP 403 Forbidden``."""
+    if isinstance(exc, ApiException):
+        return f"HTTP {exc.status} {exc.reason or ''}".strip()
+    reason = exc.reason if isinstance(exc, urllib3.exceptions.MaxRetryError) else exc
+    # NewConnectionError subclasses ConnectTimeoutError, so check it first.
+    if isinstance(reason, (urllib3.exceptions.NewConnectionError, ConnectionError)):
+        return "connection failed"
+    if isinstance(reason, (urllib3.exceptions.TimeoutError, TimeoutError)):
+        return "timed out"
+    return type(reason).__name__
 
 
 def parallel_execute(
@@ -103,12 +118,12 @@ class ApplicationDiscovery:
             except NotFoundException:
                 logger.debug(f"Application '{app_id}' not found on '{server_name}'")
             except Exception as e:
-                message = " ".join(error_text(e).split())
                 logger.warning(
-                    f"Could not check server '{server_name}' for '{app_id}': {message}"
+                    f"Could not check server '{server_name}' for '{app_id}': "
+                    + " ".join(error_text(e).split())
                 )
                 if errors is not None:
-                    errors[server_name] = message
+                    errors[server_name] = check_failure_reason(e)
 
         # Only remember where an application was found. A miss is often
         # transient (the History Server has not picked up the event log yet, or
@@ -132,13 +147,16 @@ class ApplicationDiscovery:
         errors: Dict[str, str] = {}
         servers = self.find_application_servers(app_id, errors)
         if not servers:
-            message = f"Application '{app_id}' not found on any server"
             if errors:
+                count = f"{len(errors)} server{'s' if len(errors) != 1 else ''}"
                 unchecked = "; ".join(
-                    f"'{name}': {err}" for name, err in errors.items()
+                    f"'{name}': {reason}" for name, reason in errors.items()
                 )
-                message += f". Could not check {len(errors)} server(s): {unchecked}"
-            raise ValueError(message)
+                raise ValueError(
+                    f"Could not determine whether application '{app_id}' exists. "
+                    f"Could not check {count}: {unchecked}"
+                )
+            raise ValueError(f"Application '{app_id}' not found on any server")
 
         chosen_server = servers[0]
         return self.clients[chosen_server], chosen_server
