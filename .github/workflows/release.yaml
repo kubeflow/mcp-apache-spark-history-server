@@ -68,3 +68,74 @@ jobs:
 
       - name: Publish to PyPi
         run: uv publish --trusted-publishing always
+
+  mcp-registry:
+    # Publishes server.json to the official MCP Registry once the package is on
+    # PyPI. The registry trusts this workflow's GitHub OIDC identity for the
+    # io.github.kubeflow/ namespace, so no token is stored.
+    needs: build-and-push
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      id-token: write
+    env:
+      MCP_PUBLISHER_VERSION: v1.8.23
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # 4.2.2
+        with:
+          persist-credentials: false
+
+      - name: Install cosign
+        uses: sigstore/cosign-installer@6f9f17788090df1f26f669e9d70d6ae9567deba6 # 4.1.2
+
+      - name: Download and verify mcp-publisher
+        run: |
+          set -euo pipefail
+          archive="mcp-publisher_linux_amd64.tar.gz"
+          base_url="https://github.com/modelcontextprotocol/registry/releases/download/${MCP_PUBLISHER_VERSION}"
+          curl --fail --location --silent --show-error --output "$archive" "$base_url/$archive"
+          curl --fail --location --silent --show-error --output "$archive.sigstore.json" "$base_url/$archive.sigstore.json"
+          cosign verify-blob \
+            --bundle "$archive.sigstore.json" \
+            --certificate-identity "https://github.com/modelcontextprotocol/registry/.github/workflows/release.yml@refs/tags/${MCP_PUBLISHER_VERSION}" \
+            --certificate-oidc-issuer "https://token.actions.githubusercontent.com" \
+            "$archive"
+          tar xzf "$archive" mcp-publisher
+
+      # The package version comes from the tag (setuptools-scm), so server.json
+      # gets the same version here instead of being bumped by hand.
+      - name: Set the server.json version from the tag
+        env:
+          TAG: ${{ github.ref_name }}
+        run: |
+          python3 - <<'PY'
+          import json, os
+          version = os.environ["TAG"].removeprefix("v")
+          with open("server.json") as f:
+              server = json.load(f)
+          server["version"] = version
+          for package in server["packages"]:
+              package["version"] = version
+          with open("server.json", "w") as f:
+              json.dump(server, f, indent=2)
+          PY
+
+      - name: Log in to the MCP Registry
+        run: ./mcp-publisher login github-oidc
+
+      # The registry checks the mcp-name line in the PyPI description, so wait
+      # until PyPI serves the new version before publishing.
+      - name: Publish server.json
+        env:
+          TAG: ${{ github.ref_name }}
+        run: |
+          version="${TAG#v}"
+          for attempt in $(seq 1 20); do
+            if curl --fail --silent "https://pypi.org/pypi/mcp-apache-spark-history-server/${version}/json" >/dev/null; then
+              break
+            fi
+            echo "Waiting for mcp-apache-spark-history-server ${version} on PyPI (${attempt}/20)"
+            sleep 15
+          done
+          ./mcp-publisher publish
