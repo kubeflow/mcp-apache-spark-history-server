@@ -1133,6 +1133,40 @@ class TestTools(unittest.TestCase):
         self.assertIsNone(result.stages)
 
     @patch("spark_history_mcp.tools.tools.get_client_or_default")
+    def test_get_sql_execution_aggregated_metrics_ignore_skipped_stages(
+        self, mock_get_client
+    ):
+        """Skipped stages never ran, so they are not counted in the aggregate"""
+        mock_client = MagicMock()
+        mock_client.config.include_plan_description = None
+        mock_client.get_sql_execution.return_value = self._mk_sql(
+            7, 5000, success=[1, 2]
+        )
+        mock_client.list_jobs.return_value = [
+            self._mk_job(1, "SUCCEEDED", [10]),
+            self._mk_job(2, "SUCCEEDED", [11, 12]),
+        ]
+        mock_client.list_stages.return_value = [
+            self._mk_stage(10),
+            self._mk_stage(11, status="SKIPPED", tasks=4),
+            self._mk_stage(12),
+        ]
+        mock_get_client.return_value = mock_client
+
+        result = get_sql_execution(
+            "spark-app-123",
+            execution_id=7,
+            include_aggregated_metrics=True,
+            include_stages=True,
+            ctx=self.mock_ctx,
+        )
+
+        self.assertEqual(result.stage_metrics.stage_count, 2)
+        self.assertEqual(result.stage_metrics.tasks, 20)
+        # The stage list still shows every stage, including the skipped one.
+        self.assertEqual({s.stage_id for s in result.stages}, {10, 11, 12})
+
+    @patch("spark_history_mcp.tools.tools.get_client_or_default")
     def test_get_sql_execution_include_stages(self, mock_get_client):
         """include_stages returns the individual stage rows for the execution"""
         mock_client = MagicMock()
@@ -1184,6 +1218,31 @@ class TestTools(unittest.TestCase):
         self.assertEqual(result.b.tasks, 30)
         # No plan diff unless requested.
         self.assertIsNone(result.plan_comparison)
+
+    @patch("spark_history_mcp.tools.tools.get_client_or_default")
+    def test_compare_sql_executions_ignores_skipped_stages(self, mock_get_client):
+        """Stages skipped by the scheduler do not add to stages or tasks"""
+        client_a = MagicMock()
+        client_a.get_sql_execution.return_value = self._mk_sql(1, 5000, success=[1])
+        client_a.list_jobs.return_value = [self._mk_job(1, "SUCCEEDED", [10, 11])]
+        client_a.list_stages.return_value = [
+            self._mk_stage(10, tasks=10),
+            self._mk_stage(11, status="SKIPPED", tasks=200),
+        ]
+
+        client_b = MagicMock()
+        client_b.get_sql_execution.return_value = self._mk_sql(2, 8000, success=[5])
+        client_b.list_jobs.return_value = [self._mk_job(5, "SUCCEEDED", [20])]
+        client_b.list_stages.return_value = [self._mk_stage(20, tasks=30)]
+
+        mock_get_client.side_effect = [client_a, client_b]
+
+        result = compare_sql_executions("app-a", "app-b", 1, 2, ctx=self.mock_ctx)
+
+        self.assertEqual(result.a.stages, 1)
+        self.assertEqual(result.a.tasks, 10)
+        self.assertEqual(result.b.stages, 1)
+        self.assertEqual(result.b.tasks, 30)
 
     @patch("spark_history_mcp.tools.tools.get_client_or_default")
     def test_compare_sql_executions_with_plan_diff(self, mock_get_client):

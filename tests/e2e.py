@@ -685,8 +685,8 @@ async def test_get_sql_execution_with_summary():
         assert len(detail.jobs) == 7
         agg = detail.stage_metrics
         assert agg is not None
-        assert agg.stage_count == 25
-        assert agg.tasks == 47
+        assert agg.stage_count == 7
+        assert agg.tasks == 11
         assert agg.duration == 1188
         assert agg.input_bytes == 5527592
         assert agg.shuffle_read_bytes == 7568036
@@ -745,8 +745,8 @@ async def test_compare_sql_executions():
         assert cmp.a.sql_id == sql_exec_id
         assert cmp.a.duration == 1659
         assert cmp.a.jobs == 7
-        assert cmp.a.stages == 25
-        assert cmp.a.tasks == 47
+        assert cmp.a.stages == 7
+        assert cmp.a.tasks == 11
         assert cmp.a.stage_time == 1188
         assert cmp.a.input_bytes == 5527592
         assert cmp.a.shuffle_read_bytes == 7568036
@@ -758,8 +758,8 @@ async def test_compare_sql_executions():
         assert cmp.b.sql_id == sql_exec_id
         assert cmp.b.duration == 999
         assert cmp.b.jobs == 6
-        assert cmp.b.stages == 14
-        assert cmp.b.tasks == 20
+        assert cmp.b.stages == 6
+        assert cmp.b.tasks == 8
         assert cmp.b.stage_time == 522
         assert cmp.b.input_bytes == 5527592
         assert cmp.b.shuffle_read_bytes == 54714
@@ -785,8 +785,8 @@ async def test_compare_sql_executions_with_plan_diff():
         cmp = _parse_one(result, SqlExecutionComparison)
 
         # Metrics are still present.
-        assert cmp.a.tasks == 47
-        assert cmp.b.tasks == 20
+        assert cmp.a.tasks == 11
+        assert cmp.b.tasks == 8
 
         # Plan diff is attached.
         pc = cmp.plan_comparison
