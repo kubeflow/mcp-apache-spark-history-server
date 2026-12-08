@@ -1842,8 +1842,36 @@ class TestTools(unittest.TestCase):
             stage_id=5,
             attempt_id=1,
             status="failed",
+            offset=0,
+            length=1000,
             app_attempt_id=None,
         )
+
+    @patch("spark_history_mcp.tools.tools._TASK_PAGE_SIZE", 2)
+    @patch("spark_history_mcp.tools.tools.get_client_or_default")
+    def test_list_stage_task_failures_reads_every_page(self, mock_get_client):
+        """Failed tasks beyond the first page are returned too"""
+        from spark_history_mcp.api_client.models.task import Task
+
+        def failed(task_id):
+            return Task(taskId=task_id, attempt=0, status="FAILED", errorMessage="x")
+
+        mock_client = MagicMock()
+        mock_client.list_stage_attempts.return_value = [MagicMock(attempt_id=0)]
+        mock_client.list_stage_tasks.side_effect = [
+            [failed(1), failed(2)],
+            [failed(3), failed(4)],
+            [failed(5)],
+        ]
+        mock_get_client.return_value = mock_client
+
+        failures = list_stage_task_failures("app-1", 0, ctx=self.mock_ctx)
+
+        self.assertEqual([f.task_id for f in failures], [1, 2, 3, 4, 5])
+        offsets = [
+            c.kwargs["offset"] for c in mock_client.list_stage_tasks.call_args_list
+        ]
+        self.assertEqual(offsets, [0, 2, 4])
 
     @patch("spark_history_mcp.tools.tools.get_client_or_default")
     def test_list_stage_task_failures_not_found(self, mock_get_client):
