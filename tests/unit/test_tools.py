@@ -4,6 +4,7 @@ from unittest.mock import MagicMock, patch
 
 from spark_history_mcp.api.spark_client import SparkRestClient
 from spark_history_mcp.api_client.models.application import Application
+from spark_history_mcp.api_client.models.application_attempt import ApplicationAttempt
 from spark_history_mcp.api_client.models.environment import Environment
 from spark_history_mcp.api_client.models.executor import Executor
 from spark_history_mcp.api_client.models.job import Job
@@ -543,6 +544,38 @@ class TestTools(unittest.TestCase):
             max_end_date=None,
             limit=10,
         )
+
+    def test_list_applications_limit_applies_across_servers(self):
+        """limit caps the combined result, keeping the most recently ended apps"""
+
+        def app(app_id, end_time_epoch):
+            attempt = ApplicationAttempt(endTimeEpoch=end_time_epoch)
+            return Application(id=app_id, name=app_id, attempts=[attempt])
+
+        self.mock_client1.list_applications.return_value = [
+            app("east-new", 300),
+            app("east-old", 100),
+        ]
+        self.mock_client2.list_applications.return_value = [
+            app("west-new", 400),
+            app("west-running", -1),
+        ]
+
+        result = list_applications(limit=2, ctx=self.mock_ctx)
+        self.assertEqual([a.id for a in result], ["west-new", "east-new"])
+
+        result = list_applications(limit=0, ctx=self.mock_ctx)
+        self.assertEqual(result, [])
+
+    def test_list_applications_without_limit_returns_all_servers(self):
+        """Without a limit, every app from every server is returned in server order"""
+        apps1 = [Application(id="a1"), Application(id="a2")]
+        apps2 = [Application(id="b1")]
+        self.mock_client1.list_applications.return_value = apps1
+        self.mock_client2.list_applications.return_value = apps2
+
+        result = list_applications(ctx=self.mock_ctx)
+        self.assertEqual(result, apps1 + apps2)
 
     def test_list_applications_empty_result(self):
         """Test application listing with empty result"""

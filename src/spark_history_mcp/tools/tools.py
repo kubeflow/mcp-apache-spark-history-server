@@ -333,6 +333,13 @@ def get_client_or_default(
     )
 
 
+def _latest_end_time(app: Application) -> int:
+    """Sort key matching the Spark History Server listing: end time of the latest attempt."""
+    if not app.attempts or app.attempts[0].end_time_epoch is None:
+        return -1
+    return app.attempts[0].end_time_epoch
+
+
 @tool(annotations=ToolAnnotations(readOnlyHint=True))
 def list_applications(
     server: Optional[str] = None,
@@ -406,6 +413,13 @@ def list_applications(
                     f"Failed to get applications from server '{server_name}': {e}"
                 )
                 continue  # Skip unreachable servers
+
+        if limit is not None and len(all_apps) > limit:
+            # Each server applied the limit on its own, so apply it again to the combined
+            # list, keeping the newest end times like the Spark History Server does.
+            all_apps = sorted(all_apps, key=_latest_end_time, reverse=True)[
+                : max(limit, 0)
+            ]
 
         return all_apps
 
