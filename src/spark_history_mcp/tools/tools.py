@@ -1296,12 +1296,14 @@ def compare_job_performance(
             "app2": job_stats2,
             "comparison": {
                 "job_count_ratio": job_stats2["count"] / max(job_stats1["count"], 1),
+                # Durations are in seconds and often below 1, so divide by the
+                # real value; clamping it to 1 would understate app2's time.
                 "avg_duration_ratio": job_stats2["avg_duration"]
-                / max(job_stats1["avg_duration"], 1)
+                / job_stats1["avg_duration"]
                 if job_stats1["avg_duration"] > 0
                 else 0,
                 "total_duration_ratio": job_stats2["total_duration"]
-                / max(job_stats1["total_duration"], 1)
+                / job_stats1["total_duration"]
                 if job_stats1["total_duration"] > 0
                 else 0,
             },
