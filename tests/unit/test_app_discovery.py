@@ -101,6 +101,22 @@ def test_unchecked_server_makes_existence_unknown_not_missing():
     )
 
 
+def test_unchecked_server_list_is_capped():
+    down = MagicMock()
+    down.get_application.side_effect = ConnectionError("connection refused")
+    discovery = ApplicationDiscovery({f"s{i}": down for i in range(8)})
+
+    with pytest.raises(ValueError) as exc_info:
+        discovery.get_client_for_app("app-1")
+
+    assert str(exc_info.value) == (
+        "Could not determine whether application 'app-1' exists. "
+        "Could not check 8 servers: 's0': connection failed; 's1': connection failed; "
+        "'s2': connection failed; 's3': connection failed; 's4': connection failed; "
+        "and 3 more"
+    )
+
+
 _POOL = urllib3.HTTPConnectionPool("localhost", 18080)
 
 
@@ -112,6 +128,9 @@ _POOL = urllib3.HTTPConnectionPool("localhost", 18080)
             "HTTP 500 Internal Server Error",
         ),
         (ApiException(status=401, reason="Unauthorized"), "HTTP 401 Unauthorized"),
+        (ApiException(status=502, reason="x" * 500), "HTTP 502 Bad Gateway"),
+        (ApiException(status=599, reason="x" * 500), "HTTP 599"),
+        (ApiException(status=0, reason="SSLError\n" + "x" * 500), "request failed"),
         # NewConnectionError subclasses ConnectTimeoutError: a refused
         # connection must not be reported as a timeout.
         (

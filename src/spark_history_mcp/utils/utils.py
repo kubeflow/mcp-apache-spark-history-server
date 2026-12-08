@@ -5,6 +5,7 @@ Simple timeout handling and parallel execution for MCP tools.
 import logging
 import time
 from concurrent.futures import ThreadPoolExecutor, as_completed
+from http import HTTPStatus
 from typing import Any, Callable, Dict, List, Optional, Tuple
 
 import urllib3
@@ -13,6 +14,9 @@ from spark_history_mcp.api.spark_client import SparkRestClient
 from spark_history_mcp.api_client.exceptions import ApiException, NotFoundException
 
 logger = logging.getLogger(__name__)
+
+# Unchecked servers named in a discovery error; the rest are only counted.
+MAX_LISTED_SERVERS = 5
 
 
 def error_text(exc: BaseException) -> str:
@@ -28,7 +32,12 @@ def error_text(exc: BaseException) -> str:
 def check_failure_reason(exc: BaseException) -> str:
     """Short reason a server could not be checked, e.g. ``HTTP 403 Forbidden``."""
     if isinstance(exc, ApiException):
-        return f"HTTP {exc.status} {exc.reason or ''}".strip()
+        # Built from the status code only: exc.reason is server-supplied, and
+        # the client's own status=0 errors (e.g. SSL) put the whole message there.
+        try:
+            return f"HTTP {exc.status} {HTTPStatus(exc.status).phrase}"
+        except ValueError:
+            return f"HTTP {exc.status}" if exc.status else "request failed"
     reason = exc.reason if isinstance(exc, urllib3.exceptions.MaxRetryError) else exc
     # NewConnectionError subclasses ConnectTimeoutError, so check it first.
     if isinstance(reason, (urllib3.exceptions.NewConnectionError, ConnectionError)):
@@ -149,9 +158,10 @@ class ApplicationDiscovery:
         if not servers:
             if errors:
                 count = f"{len(errors)} server{'s' if len(errors) != 1 else ''}"
-                unchecked = "; ".join(
-                    f"'{name}': {reason}" for name, reason in errors.items()
-                )
+                shown = list(errors.items())[:MAX_LISTED_SERVERS]
+                unchecked = "; ".join(f"'{name}': {reason}" for name, reason in shown)
+                if len(errors) > len(shown):
+                    unchecked += f"; and {len(errors) - len(shown)} more"
                 raise ValueError(
                     f"Could not determine whether application '{app_id}' exists. "
                     f"Could not check {count}: {unchecked}"
