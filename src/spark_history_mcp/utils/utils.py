@@ -5,12 +5,18 @@ Simple timeout handling and parallel execution for MCP tools.
 import logging
 import time
 from concurrent.futures import ThreadPoolExecutor, as_completed
+from http import HTTPStatus
 from typing import Any, Callable, Dict, List, Optional, Tuple
 
+import urllib3
+
 from spark_history_mcp.api.spark_client import SparkRestClient
-from spark_history_mcp.api_client.exceptions import ApiException
+from spark_history_mcp.api_client.exceptions import ApiException, NotFoundException
 
 logger = logging.getLogger(__name__)
+
+# Unchecked servers named in a discovery error; the rest are only counted.
+MAX_LISTED_SERVERS = 5
 
 
 def error_text(exc: BaseException) -> str:
@@ -21,6 +27,24 @@ def error_text(exc: BaseException) -> str:
             text += f"HTTP response body: {exc.body}\n"
         return text
     return str(exc)
+
+
+def check_failure_reason(exc: BaseException) -> str:
+    """Short reason a server could not be checked, e.g. ``HTTP 403 Forbidden``."""
+    if isinstance(exc, ApiException):
+        # Built from the status code only: exc.reason is server-supplied, and
+        # the client's own status=0 errors (e.g. SSL) put the whole message there.
+        try:
+            return f"HTTP {exc.status} {HTTPStatus(exc.status).phrase}"
+        except ValueError:
+            return f"HTTP {exc.status}" if exc.status else "request failed"
+    reason = exc.reason if isinstance(exc, urllib3.exceptions.MaxRetryError) else exc
+    # NewConnectionError subclasses ConnectTimeoutError, so check it first.
+    if isinstance(reason, (urllib3.exceptions.NewConnectionError, ConnectionError)):
+        return "connection failed"
+    if isinstance(reason, (urllib3.exceptions.TimeoutError, TimeoutError)):
+        return "timed out"
+    return type(reason).__name__
 
 
 def parallel_execute(
@@ -83,7 +107,14 @@ class ApplicationDiscovery:
     def _is_expired(self, entry: Dict) -> bool:
         return time.time() - entry["last_updated"] > self.ttl
 
-    def find_application_servers(self, app_id: str) -> List[str]:
+    def find_application_servers(
+        self, app_id: str, errors: Optional[Dict[str, str]] = None
+    ) -> List[str]:
+        """Servers that have ``app_id``.
+
+        Only a 404 means the application is not on a server. Any other failure
+        (unreachable, timeout, auth, 5xx) is added to ``errors`` when given.
+        """
         if app_id in self._cache and not self._is_expired(self._cache[app_id]):
             return self._cache[app_id]["servers"]
 
@@ -93,11 +124,15 @@ class ApplicationDiscovery:
             try:
                 client.get_application(app_id)
                 servers.append(server_name)
+            except NotFoundException:
+                logger.debug(f"Application '{app_id}' not found on '{server_name}'")
             except Exception as e:
-                logger.debug(
-                    f"Application '{app_id}' not found on server '{server_name}': {e}"
+                logger.warning(
+                    f"Could not check server '{server_name}' for '{app_id}': "
+                    + " ".join(error_text(e).split())
                 )
-                continue
+                if errors is not None:
+                    errors[server_name] = check_failure_reason(e)
 
         # Only remember where an application was found. A miss is often
         # transient (the History Server has not picked up the event log yet, or
@@ -118,8 +153,19 @@ class ApplicationDiscovery:
                 raise ValueError(f"Server '{server_name}' not found")
             return self.clients[server_name], server_name
 
-        servers = self.find_application_servers(app_id)
+        errors: Dict[str, str] = {}
+        servers = self.find_application_servers(app_id, errors)
         if not servers:
+            if errors:
+                count = f"{len(errors)} server{'s' if len(errors) != 1 else ''}"
+                shown = list(errors.items())[:MAX_LISTED_SERVERS]
+                unchecked = "; ".join(f"'{name}': {reason}" for name, reason in shown)
+                if len(errors) > len(shown):
+                    unchecked += f"; and {len(errors) - len(shown)} more"
+                raise ValueError(
+                    f"Could not determine whether application '{app_id}' exists. "
+                    f"Could not check {count}: {unchecked}"
+                )
             raise ValueError(f"Application '{app_id}' not found on any server")
 
         chosen_server = servers[0]
