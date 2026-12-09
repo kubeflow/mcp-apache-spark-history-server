@@ -49,12 +49,6 @@ from spark_history_mcp.config.config import ServerConfig
 _DEFAULT_QUANTILES = "0.05, 0.25, 0.5, 0.75, 0.95"
 _PROXY_URL = "socks5h://localhost:8157"
 
-# urllib3's default, Retry(3), also retries reads, so one slow History Server
-# call could hold a tool for several timeouts in a row. Retry only failures to
-# connect (the request never reached the server) and fail fast once a request
-# was sent: a read that timed out is likely to time out again.
-_RETRIES = Retry(total=3, read=0)
-
 
 class AttemptRequiredError(Exception):
     """Raised when an application has multiple attempts and none was specified.
@@ -143,7 +137,7 @@ class SparkRestClient:
             host=self.base_url,
             verify_ssl=self.verify_ssl,
             ssl_ca_cert=self.ssl_ca_cert,
-            retries=_RETRIES,
+            retries=Retry(**self.config.retries.model_dump()),
         )
 
         # Keep "/" unescaped in path parameters so a composite application id

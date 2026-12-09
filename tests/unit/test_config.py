@@ -163,6 +163,68 @@ class TestConfig(unittest.TestCase):
         finally:
             os.unlink(temp_file_path)
 
+    def test_retry_policy_defaults(self):
+        """Every retry setting has an explicit default."""
+        retries = ServerConfig(url="http://test:18080").retries
+        self.assertEqual(
+            retries.model_dump(),
+            {
+                "total": 3,
+                "connect": 3,
+                "read": 0,
+                "redirect": 3,
+                "status": 0,
+                "other": 0,
+                "backoff_factor": 0.0,
+            },
+        )
+
+    def test_retry_policy_from_file(self):
+        """Retry settings are read from the server's ``retries`` block."""
+        self.config_data["servers"]["testserver"]["retries"] = {
+            "read": 2,
+            "backoff_factor": 0.5,
+        }
+        with tempfile.NamedTemporaryFile(mode="w", delete=False) as temp_file:
+            yaml.dump(self.config_data, temp_file)
+            temp_file_path = temp_file.name
+
+        try:
+            with patch.dict(os.environ, {"SHS_MCP_CONFIG": temp_file_path}):
+                config = Config()
+
+            retries = config.servers["testserver"].retries
+            self.assertEqual(retries.read, 2)
+            self.assertEqual(retries.backoff_factor, 0.5)
+            self.assertEqual(retries.total, 3)
+        finally:
+            os.unlink(temp_file_path)
+
+    @patch.dict(
+        os.environ,
+        {
+            "SHS_SERVERS__ENVSERVER__URL": "http://env-server:18080",
+            "SHS_SERVERS__ENVSERVER__RETRIES__READ": "1",
+            "SHS_SERVERS__ENVSERVER__RETRIES__STATUS": "2",
+        },
+    )
+    def test_retry_policy_from_env_vars(self):
+        """``SHS_SERVERS__<name>__RETRIES__*`` sets the retry policy."""
+        with tempfile.NamedTemporaryFile(mode="w", delete=False) as temp_file:
+            yaml.dump({"servers": {}}, temp_file)
+            temp_file_path = temp_file.name
+
+        try:
+            with patch.dict(os.environ, {"SHS_MCP_CONFIG": temp_file_path}):
+                config = Config()
+
+            retries = config.servers["envserver"].retries
+            self.assertEqual(retries.read, 1)
+            self.assertEqual(retries.status, 2)
+            self.assertEqual(retries.connect, 3)
+        finally:
+            os.unlink(temp_file_path)
+
     @patch.dict(
         os.environ,
         {

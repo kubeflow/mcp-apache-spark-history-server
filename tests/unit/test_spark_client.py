@@ -22,7 +22,7 @@ from spark_history_mcp.api_client.models.executor import Executor
 from spark_history_mcp.api_client.models.job import Job
 from spark_history_mcp.api_client.models.rdd_storage_info import RDDStorageInfo
 from spark_history_mcp.api_client.models.sql_execution import SQLExecution
-from spark_history_mcp.config.config import ServerConfig
+from spark_history_mcp.config.config import RetryConfig, ServerConfig
 
 
 def _make_jobs(count):
@@ -374,11 +374,40 @@ class TestRetries(unittest.TestCase):
             "retries"
         ]
 
-    def test_pool_uses_configured_retries(self):
+    def test_pool_uses_default_retry_policy(self):
         client = SparkRestClient(ServerConfig(url="http://spark-history-server:18080"))
         retries = self._retries(client)
-        self.assertEqual(retries.read, 0)
         self.assertEqual(retries.total, 3)
+        self.assertEqual(retries.connect, 3)
+        self.assertEqual(retries.read, 0)
+        self.assertEqual(retries.redirect, 3)
+        self.assertEqual(retries.status, 0)
+        self.assertEqual(retries.other, 0)
+        self.assertEqual(retries.backoff_factor, 0)
+
+    def test_pool_uses_retry_policy_from_config(self):
+        client = SparkRestClient(
+            ServerConfig(
+                url="http://spark-history-server:18080",
+                retries=RetryConfig(
+                    total=5,
+                    connect=2,
+                    read=1,
+                    redirect=0,
+                    status=4,
+                    other=1,
+                    backoff_factor=0.5,
+                ),
+            )
+        )
+        retries = self._retries(client)
+        self.assertEqual(retries.total, 5)
+        self.assertEqual(retries.connect, 2)
+        self.assertEqual(retries.read, 1)
+        self.assertEqual(retries.redirect, 0)
+        self.assertEqual(retries.status, 4)
+        self.assertEqual(retries.other, 1)
+        self.assertEqual(retries.backoff_factor, 0.5)
 
     def test_proxy_pool_uses_configured_retries(self):
         client = SparkRestClient(

@@ -55,6 +55,13 @@ SHS_SERVERS__*__AUTH__TOKEN
 SHS_SERVERS__*__VERIFY_SSL
 SHS_SERVERS__*__SSL_CA_CERT    Path to a PEM CA bundle for a specific server
 SHS_SERVERS__*__TIMEOUT
+SHS_SERVERS__*__RETRIES__TOTAL           Maximum retries of any kind (default: 3)
+SHS_SERVERS__*__RETRIES__CONNECT         Retries after a connection error (default: 3)
+SHS_SERVERS__*__RETRIES__READ            Retries after a read error or timeout (default: 0)
+SHS_SERVERS__*__RETRIES__REDIRECT        Redirects to follow (default: 3)
+SHS_SERVERS__*__RETRIES__STATUS          Retries on a retryable status code (default: 0)
+SHS_SERVERS__*__RETRIES__OTHER           Retries after other errors (default: 0)
+SHS_SERVERS__*__RETRIES__BACKOFF_FACTOR  Backoff factor between retries (default: 0)
 SHS_SERVERS__*__EMR_CLUSTER_ARN
 SHS_SERVERS__*__INCLUDE_PLAN_DESCRIPTION
 ```

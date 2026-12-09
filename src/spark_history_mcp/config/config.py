@@ -136,6 +136,22 @@ class AuthConfig(BaseModel):
     model_config = ConfigDict(extra="ignore")
 
 
+class RetryConfig(BaseModel):
+    """HTTP retry policy for requests to a Spark History Server.
+
+    Each field maps to the urllib3 ``Retry`` argument of the same name.
+    """
+
+    total: int = 3
+    connect: int = 3
+    read: int = 0
+    redirect: int = 3
+    status: int = 0
+    other: int = 0
+    backoff_factor: float = 0.0
+    model_config = ConfigDict(extra="ignore")
+
+
 class ServerConfig(BaseModel):
     """Server configuration for the Spark server.
 
@@ -152,6 +168,7 @@ class ServerConfig(BaseModel):
     emr_cluster_arn: Optional[str] = None  # EMR specific field
     use_proxy: bool = False
     timeout: int = 30  # HTTP request timeout in seconds
+    retries: RetryConfig = Field(default_factory=RetryConfig)
     include_plan_description: Optional[bool] = None
     # Ignore unknown keys for compatibility with the shared shs CLI config.
     model_config = ConfigDict(extra="ignore")

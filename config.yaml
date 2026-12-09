@@ -13,6 +13,16 @@ servers:
   # production:
   #   url: "https://spark-history.company.com:18080"
   #   verify_ssl: true
+  #   timeout: 30
+  #   # HTTP retry policy (urllib3 Retry). Defaults shown.
+  #   retries:
+  #     total: 3
+  #     connect: 3
+  #     read: 0
+  #     redirect: 3
+  #     status: 0
+  #     other: 0
+  #     backoff_factor: 0
   #   # Path inside the process/container to a PEM bundle for a private CA.
   #   ssl_ca_cert: "/etc/ssl/custom-ca/ca-bundle.pem"
   #   auth:
@@ -84,4 +94,11 @@ mcp:
 # SHS_SERVERS__*__VERIFY_SSL - Whether to verify SSL for a specific server (true/false)
 # SHS_SERVERS__*__SSL_CA_CERT - Path to a PEM CA bundle for a specific server
 # SHS_SERVERS__*__TIMEOUT - HTTP request timeout in seconds for a specific server (default: 30)
+# SHS_SERVERS__*__RETRIES__TOTAL - Maximum retries of any kind (default: 3)
+# SHS_SERVERS__*__RETRIES__CONNECT - Retries after a connection error (default: 3)
+# SHS_SERVERS__*__RETRIES__READ - Retries after a read error or timeout (default: 0)
+# SHS_SERVERS__*__RETRIES__REDIRECT - Redirects to follow (default: 3)
+# SHS_SERVERS__*__RETRIES__STATUS - Retries on a retryable status code (default: 0)
+# SHS_SERVERS__*__RETRIES__OTHER - Retries after other errors (default: 0)
+# SHS_SERVERS__*__RETRIES__BACKOFF_FACTOR - Backoff factor between retries (default: 0)
 # SHS_SERVERS__*__EMR_CLUSTER_ARN - EMR cluster ARN for a specific server
