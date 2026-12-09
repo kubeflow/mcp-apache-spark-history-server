@@ -31,7 +31,12 @@ from spark_history_mcp.models.mcp_types import (
     StageTaskQuantiles,
 )
 
-from ..utils.utils import error_text, parallel_execute
+from ..utils.utils import (
+    check_failure_reason,
+    error_text,
+    parallel_execute,
+    unchecked_servers_text,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -395,6 +400,7 @@ def list_applications(
     else:
         # Return from all servers
         all_apps = []
+        errors: Dict[str, str] = {}
         clients = ctx.request_context.lifespan_context.clients
 
         for server_name, client in clients.items():
@@ -412,7 +418,13 @@ def list_applications(
                 logger.warning(
                     f"Failed to get applications from server '{server_name}': {e}"
                 )
-                continue  # Skip unreachable servers
+                errors[server_name] = check_failure_reason(e)
+
+        # An empty list would tell the agent there are no applications.
+        if errors and len(errors) == len(clients):
+            raise ValueError(
+                "Could not list applications. " + unchecked_servers_text(errors)
+            )
 
         if limit is not None and len(all_apps) > limit:
             # Each server applied the limit on its own, so apply it again to the combined

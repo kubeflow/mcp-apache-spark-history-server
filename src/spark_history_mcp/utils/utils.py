@@ -47,6 +47,16 @@ def check_failure_reason(exc: BaseException) -> str:
     return type(reason).__name__
 
 
+def unchecked_servers_text(errors: Dict[str, str]) -> str:
+    """``Could not check 2 servers: 'a': timed out; 'b': HTTP 403 Forbidden``."""
+    count = f"{len(errors)} server{'s' if len(errors) != 1 else ''}"
+    shown = list(errors.items())[:MAX_LISTED_SERVERS]
+    unchecked = "; ".join(f"'{name}': {reason}" for name, reason in shown)
+    if len(errors) > len(shown):
+        unchecked += f"; and {len(errors) - len(shown)} more"
+    return f"Could not check {count}: {unchecked}"
+
+
 def parallel_execute(
     api_calls: List[Tuple[str, Callable]], max_workers: int = 6, timeout: int = 180
 ) -> Dict[str, Any]:
@@ -157,14 +167,9 @@ class ApplicationDiscovery:
         servers = self.find_application_servers(app_id, errors)
         if not servers:
             if errors:
-                count = f"{len(errors)} server{'s' if len(errors) != 1 else ''}"
-                shown = list(errors.items())[:MAX_LISTED_SERVERS]
-                unchecked = "; ".join(f"'{name}': {reason}" for name, reason in shown)
-                if len(errors) > len(shown):
-                    unchecked += f"; and {len(errors) - len(shown)} more"
                 raise ValueError(
                     f"Could not determine whether application '{app_id}' exists. "
-                    f"Could not check {count}: {unchecked}"
+                    + unchecked_servers_text(errors)
                 )
             raise ValueError(f"Application '{app_id}' not found on any server")
 

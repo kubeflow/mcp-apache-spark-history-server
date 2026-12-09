@@ -3,6 +3,7 @@ from datetime import datetime, timedelta
 from unittest.mock import MagicMock, patch
 
 from spark_history_mcp.api.spark_client import SparkRestClient
+from spark_history_mcp.api_client.exceptions import ApiException
 from spark_history_mcp.api_client.models.application import Application
 from spark_history_mcp.api_client.models.application_attempt import ApplicationAttempt
 from spark_history_mcp.api_client.models.environment import Environment
@@ -589,6 +590,30 @@ class TestTools(unittest.TestCase):
         result = list_applications(ctx=mock_context)
 
         self.assertEqual(result, [])
+
+    def test_list_applications_all_servers_failed_is_an_error(self):
+        """If no server answered, an empty list would mean "no applications"."""
+        self.mock_client1.list_applications.side_effect = ConnectionError("refused")
+        self.mock_client2.list_applications.side_effect = ApiException(
+            status=403, reason="Forbidden"
+        )
+
+        with self.assertRaises(ValueError) as cm:
+            list_applications(ctx=self.mock_ctx)
+
+        self.assertEqual(
+            str(cm.exception),
+            "Could not list applications. Could not check 2 servers: "
+            "'server1': connection failed; 'server2': HTTP 403 Forbidden",
+        )
+
+    def test_list_applications_skips_a_failed_server_if_another_answers(self):
+        """Partial results are still returned when at least one server answered."""
+        apps = [Application(id="b1")]
+        self.mock_client1.list_applications.side_effect = ConnectionError("refused")
+        self.mock_client2.list_applications.return_value = apps
+
+        self.assertEqual(list_applications(ctx=self.mock_ctx), apps)
 
     @patch("spark_history_mcp.tools.tools.get_client_or_default")
     def test_list_applications_with_server(self, mock_get_client):
