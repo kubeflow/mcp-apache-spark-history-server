@@ -1072,19 +1072,19 @@ def compare_job_environments(
     system_props1 = props_to_dict(env1.system_properties)
     system_props2 = props_to_dict(env2.system_properties)
 
+    def runtime_summary(env):
+        runtime = env.runtime
+        return {
+            "java_version": runtime.java_version if runtime else None,
+            "java_home": runtime.java_home if runtime else None,
+            "scala_version": runtime.scala_version if runtime else None,
+        }
+
     comparison = {
         "applications": {"app1": app_id1, "app2": app_id2},
         "runtime_comparison": {
-            "app1": {
-                "java_version": env1.runtime.java_version,
-                "java_home": env1.runtime.java_home,
-                "scala_version": env1.runtime.scala_version,
-            },
-            "app2": {
-                "java_version": env2.runtime.java_version,
-                "java_home": env2.runtime.java_home,
-                "scala_version": env2.runtime.scala_version,
-            },
+            "app1": runtime_summary(env1),
+            "app2": runtime_summary(env2),
         },
         "spark_properties": {
             "common": {
