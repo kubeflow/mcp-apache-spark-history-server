@@ -2038,6 +2038,10 @@ def get_resource_usage_timeline(
                 }
             )
 
+    # An unparseable timestamp counts as a missing one, so leave the event out
+    # instead of failing the sort below.
+    timeline_events = [e for e in timeline_events if e["timestamp"] is not None]
+
     # Sort events by timestamp
     timeline_events.sort(key=lambda x: x["timestamp"])
 
