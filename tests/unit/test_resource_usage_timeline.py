@@ -69,3 +69,21 @@ def test_executor_without_total_cores_counts_as_zero_cores():
 
     assert summary["peak_executors"] == 1
     assert summary["peak_cores"] == 0
+
+
+def test_executor_with_unparseable_time_is_left_out():
+    summary = _timeline_summary(
+        [
+            Executor(
+                id="1",
+                totalCores=4,
+                addTime="2026-01-01T00:00:00.000GMT",
+                removeTime="2026-01-01T00:02:00.000GMT",
+            ),
+            Executor(id="2", totalCores=4, addTime="not a timestamp"),
+        ]
+    )
+
+    assert summary["executor_additions"] == 1
+    assert summary["executor_removals"] == 1
+    assert summary["peak_executors"] == 1
