@@ -6,6 +6,7 @@ from spark_history_mcp.api.spark_client import SparkRestClient
 from spark_history_mcp.api_client.models.application import Application
 from spark_history_mcp.api_client.models.application_attempt import ApplicationAttempt
 from spark_history_mcp.api_client.models.environment import Environment
+from spark_history_mcp.api_client.models.environment_runtime import EnvironmentRuntime
 from spark_history_mcp.api_client.models.executor import Executor
 from spark_history_mcp.api_client.models.job import Job
 from spark_history_mcp.api_client.models.rdd_storage_info import RDDStorageInfo
@@ -18,6 +19,7 @@ from spark_history_mcp.tools.tools import (
     _calculate_executor_metrics,
     _filter_environment_section,
     _filter_threads,
+    compare_job_environments,
     compare_sql_executions,
     compare_stages,
     get_client_or_default,
@@ -1853,3 +1855,47 @@ class TestTools(unittest.TestCase):
 
         with self.assertRaises(ValueError):
             list_stage_task_failures("app-1", 999, ctx=self.mock_ctx)
+
+
+class TestCompareJobEnvironmentsMissingRuntime(unittest.TestCase):
+    """Environment.runtime is Optional; a comparison must not crash without it."""
+
+    def setUp(self):
+        self.mock_ctx = MagicMock()
+
+    @patch("spark_history_mcp.tools.tools.get_client_or_default")
+    def test_reports_none_for_a_side_without_runtime_metadata(self, mock_get_client):
+        mock_client = MagicMock()
+        mock_client.get_environment.side_effect = [
+            Environment(runtime=None, sparkProperties=[], systemProperties=[]),
+            Environment(
+                runtime=EnvironmentRuntime(
+                    java_version="17.0.9",
+                    java_home="/usr/lib/jvm/17",
+                    scala_version="2.12.18",
+                ),
+                sparkProperties=[["spark.executor.memory", "2g"]],
+                systemProperties=[["java.version", "17.0.9"]],
+            ),
+        ]
+        mock_get_client.return_value = mock_client
+
+        result = compare_job_environments("app-1", "app-2", ctx=self.mock_ctx)
+
+        self.assertEqual(
+            result["runtime_comparison"]["app1"],
+            {"java_version": None, "java_home": None, "scala_version": None},
+        )
+        self.assertEqual(
+            result["runtime_comparison"]["app2"],
+            {
+                "java_version": "17.0.9",
+                "java_home": "/usr/lib/jvm/17",
+                "scala_version": "2.12.18",
+            },
+        )
+        # The property comparison still runs with no runtime metadata on one side.
+        self.assertEqual(
+            result["spark_properties"]["only_in_app2"],
+            {"spark.executor.memory": "2g"},
+        )
