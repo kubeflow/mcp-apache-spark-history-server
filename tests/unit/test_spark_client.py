@@ -22,7 +22,7 @@ from spark_history_mcp.api_client.models.executor import Executor
 from spark_history_mcp.api_client.models.job import Job
 from spark_history_mcp.api_client.models.rdd_storage_info import RDDStorageInfo
 from spark_history_mcp.api_client.models.sql_execution import SQLExecution
-from spark_history_mcp.config.config import RetryConfig, ServerConfig
+from spark_history_mcp.config.config import ServerConfig
 
 
 def _make_jobs(count):
@@ -374,40 +374,23 @@ class TestRetries(unittest.TestCase):
             "retries"
         ]
 
-    def test_pool_uses_default_retry_policy(self):
+    def test_pool_uses_fixed_retry_policy(self):
         client = SparkRestClient(ServerConfig(url="http://spark-history-server:18080"))
         retries = self._retries(client)
-        self.assertEqual(retries.total, 3)
+        self.assertIsNone(retries.total)
         self.assertEqual(retries.connect, 3)
         self.assertEqual(retries.read, 0)
         self.assertEqual(retries.redirect, 3)
         self.assertEqual(retries.status, 0)
         self.assertEqual(retries.other, 0)
         self.assertEqual(retries.backoff_factor, 0)
+        self.assertFalse(retries.respect_retry_after_header)
 
-    def test_pool_uses_retry_policy_from_config(self):
+    def test_pool_uses_connect_retries_from_config(self):
         client = SparkRestClient(
-            ServerConfig(
-                url="http://spark-history-server:18080",
-                retries=RetryConfig(
-                    total=5,
-                    connect=2,
-                    read=1,
-                    redirect=0,
-                    status=4,
-                    other=1,
-                    backoff_factor=0.5,
-                ),
-            )
+            ServerConfig(url="http://spark-history-server:18080", connect_retries=5)
         )
-        retries = self._retries(client)
-        self.assertEqual(retries.total, 5)
-        self.assertEqual(retries.connect, 2)
-        self.assertEqual(retries.read, 1)
-        self.assertEqual(retries.redirect, 0)
-        self.assertEqual(retries.status, 4)
-        self.assertEqual(retries.other, 1)
-        self.assertEqual(retries.backoff_factor, 0.5)
+        self.assertEqual(self._retries(client).connect, 5)
 
     def test_proxy_pool_uses_configured_retries(self):
         client = SparkRestClient(
@@ -432,7 +415,7 @@ class TestRetries(unittest.TestCase):
         retries = self._retries(client).increment(
             method="GET", url="/api/v1/applications", error=error
         )
-        self.assertEqual(retries.total, 2)
+        self.assertEqual(retries.connect, 2)
 
     def test_unresponsive_server_times_out_once(self):
         """A server that accepts but never answers costs one timeout, not four."""
