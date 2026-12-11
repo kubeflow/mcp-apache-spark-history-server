@@ -152,6 +152,7 @@ class ServerConfig(BaseModel):
     emr_cluster_arn: Optional[str] = None  # EMR specific field
     use_proxy: bool = False
     timeout: int = 30  # HTTP request timeout in seconds
+    connect_retries: int = 3
     include_plan_description: Optional[bool] = None
     # Ignore unknown keys for compatibility with the shared shs CLI config.
     model_config = ConfigDict(extra="ignore")

@@ -205,6 +205,43 @@ class TestConfig(unittest.TestCase):
         finally:
             os.unlink(temp_file_path)
 
+    def test_connect_retries_default(self):
+        self.assertEqual(ServerConfig(url="http://test:18080").connect_retries, 3)
+
+    def test_connect_retries_from_file(self):
+        self.config_data["servers"]["testserver"]["connect_retries"] = 5
+        with tempfile.NamedTemporaryFile(mode="w", delete=False) as temp_file:
+            yaml.dump(self.config_data, temp_file)
+            temp_file_path = temp_file.name
+
+        try:
+            with patch.dict(os.environ, {"SHS_MCP_CONFIG": temp_file_path}):
+                config = Config()
+
+            self.assertEqual(config.servers["testserver"].connect_retries, 5)
+        finally:
+            os.unlink(temp_file_path)
+
+    @patch.dict(
+        os.environ,
+        {
+            "SHS_SERVERS__ENVSERVER__URL": "http://env-server:18080",
+            "SHS_SERVERS__ENVSERVER__CONNECT_RETRIES": "1",
+        },
+    )
+    def test_connect_retries_from_env_vars(self):
+        with tempfile.NamedTemporaryFile(mode="w", delete=False) as temp_file:
+            yaml.dump({"servers": {}}, temp_file)
+            temp_file_path = temp_file.name
+
+        try:
+            with patch.dict(os.environ, {"SHS_MCP_CONFIG": temp_file_path}):
+                config = Config()
+
+            self.assertEqual(config.servers["envserver"].connect_retries, 1)
+        finally:
+            os.unlink(temp_file_path)
+
     @patch.dict(
         os.environ,
         {

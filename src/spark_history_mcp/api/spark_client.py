@@ -24,6 +24,8 @@ import inspect
 import threading
 from typing import Callable, List, Optional
 
+from urllib3.util import Retry
+
 from spark_history_mcp.api_client.api.default_api import DefaultApi
 from spark_history_mcp.api_client.api_client import ApiClient
 from spark_history_mcp.api_client.configuration import Configuration
@@ -135,6 +137,16 @@ class SparkRestClient:
             host=self.base_url,
             verify_ssl=self.verify_ssl,
             ssl_ca_cert=self.ssl_ca_cert,
+            retries=Retry(
+                total=None,
+                connect=self.config.connect_retries,
+                read=0,
+                redirect=3,
+                status=0,
+                other=0,
+                backoff_factor=0,
+                respect_retry_after_header=False,
+            ),
         )
 
         # Keep "/" unescaped in path parameters so a composite application id
