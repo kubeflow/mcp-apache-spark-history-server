@@ -18,6 +18,7 @@ from spark_history_mcp.tools.tools import (
     _calculate_executor_metrics,
     _filter_environment_section,
     _filter_threads,
+    compare_job_performance,
     compare_sql_executions,
     compare_stages,
     get_client_or_default,
@@ -1219,6 +1220,48 @@ class TestTools(unittest.TestCase):
 
         self.assertIsNotNone(result.stages)
         self.assertEqual({s.stage_id for s in result.stages}, {10, 11})
+
+    def _perf_client(self, job_seconds):
+        """Build a client whose jobs each ran for the given number of seconds."""
+        client = MagicMock()
+        client.list_all_executors.return_value = []
+        client.list_jobs.return_value = [
+            self._job(
+                job_id=i,
+                sub="2025-08-05T00:00:00.000GMT",
+                comp=f"2025-08-05T00:00:{s:06.3f}GMT",
+            )
+            for i, s in enumerate(job_seconds)
+        ]
+        return client
+
+    @patch("spark_history_mcp.tools.tools.get_client_or_default")
+    def test_compare_job_performance_sub_second_duration_ratios(self, mock_get_client):
+        """Duration ratios use the real values when app1's jobs take under a second"""
+        mock_get_client.side_effect = [
+            self._perf_client([0.2, 0.2]),
+            self._perf_client([0.8, 0.8]),
+        ]
+
+        result = compare_job_performance("app-1", "app-2", ctx=self.mock_ctx)
+
+        ratios = result["job_performance"]["comparison"]
+        self.assertAlmostEqual(ratios["avg_duration_ratio"], 4.0)
+        self.assertAlmostEqual(ratios["total_duration_ratio"], 4.0)
+
+    @patch("spark_history_mcp.tools.tools.get_client_or_default")
+    def test_compare_job_performance_same_durations_ratio_is_one(self, mock_get_client):
+        """Two apps with the same job durations have duration ratios of 1"""
+        mock_get_client.side_effect = [
+            self._perf_client([0.5, 0.3]),
+            self._perf_client([0.5, 0.3]),
+        ]
+
+        result = compare_job_performance("app-1", "app-2", ctx=self.mock_ctx)
+
+        ratios = result["job_performance"]["comparison"]
+        self.assertAlmostEqual(ratios["avg_duration_ratio"], 1.0)
+        self.assertAlmostEqual(ratios["total_duration_ratio"], 1.0)
 
     # Tests for compare_sql_executions tool
     @patch("spark_history_mcp.tools.tools.get_client_or_default")
