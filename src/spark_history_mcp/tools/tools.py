@@ -621,6 +621,10 @@ def get_stage(
     return stage_data
 
 
+# Tasks requested per call when listing a stage's failed tasks.
+_TASK_PAGE_SIZE = 1000
+
+
 def _resolve_latest_stage_attempt_id(client, app_id: str, stage_id: int) -> int:
     """Return the highest attempt id for a stage, or raise if the stage is absent."""
     attempts = client.list_stage_attempts(
@@ -682,13 +686,22 @@ def list_stage_task_failures(
     if stage_attempt_id is None:
         stage_attempt_id = _resolve_latest_stage_attempt_id(client, app_id, stage_id)
 
-    tasks = client.list_stage_tasks(
-        app_id=app_id,
-        stage_id=stage_id,
-        attempt_id=stage_attempt_id,
-        status="failed",
-        app_attempt_id=app_attempt_id,
-    )
+    # The History Server returns 20 tasks per call unless asked for more, so
+    # read page by page until a short page to get every failed task.
+    tasks: list = []
+    while True:
+        page = client.list_stage_tasks(
+            app_id=app_id,
+            stage_id=stage_id,
+            attempt_id=stage_attempt_id,
+            status="failed",
+            offset=len(tasks),
+            length=_TASK_PAGE_SIZE,
+            app_attempt_id=app_attempt_id,
+        )
+        tasks.extend(page)
+        if len(page) < _TASK_PAGE_SIZE:
+            break
 
     return [
         FailedTask(
