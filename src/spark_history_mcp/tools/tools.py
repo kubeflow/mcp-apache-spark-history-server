@@ -742,12 +742,40 @@ def _filter_environment_section(env: Environment, section: str) -> Environment:
     return filtered
 
 
+# Environment sections that hold [name, value] pairs, which ``key_filter`` applies to.
+_ENVIRONMENT_PAIR_FIELDS = tuple(
+    f for f in _ENVIRONMENT_SECTION_FIELDS if f != "runtime"
+)
+
+
+def _filter_environment_keys(env: Environment, key_filter: str) -> Environment:
+    """Return a copy of ``env`` keeping only entries whose name contains ``key_filter``.
+
+    The match is a case-insensitive substring test on the entry name (the first
+    element of each pair). ``runtime`` and ``resource_profiles`` are unchanged.
+    """
+    needle = key_filter.strip().lower()
+    if not needle:
+        raise ValueError("key_filter must not be empty")
+    filtered = env.model_copy(deep=True)
+    for env_field in _ENVIRONMENT_PAIR_FIELDS:
+        entries = getattr(filtered, env_field)
+        if entries is not None:
+            setattr(
+                filtered,
+                env_field,
+                [e for e in entries if e and needle in e[0].lower()],
+            )
+    return filtered
+
+
 @tool(annotations=ToolAnnotations(readOnlyHint=True))
 def get_environment(
     app_id: str,
     server: Optional[str] = None,
     app_attempt_id: Optional[str] = None,
     section: Optional[str] = None,
+    key_filter: Optional[str] = None,
     *,
     ctx: Context,
 ):
@@ -765,10 +793,15 @@ def get_environment(
             environment. One of "runtime", "spark_properties",
             "system_properties", "hadoop_properties", "metrics_properties", or
             "classpath_entries". When omitted, all sections are returned.
+        key_filter: Optional text to look for in property names, for example
+            "spark.sql.adaptive" or "memory". Only entries whose name contains
+            it (case-insensitive) are returned, in every property section and
+            the classpath. Can be combined with ``section``.
 
     Returns:
         ApplicationEnvironmentInfo object containing environment details. When
-        ``section`` is given, only that section is populated.
+        ``section`` is given, only that section is populated. When
+        ``key_filter`` is given, only matching entries are kept.
     """
     client = get_client_or_default(ctx, server, app_id)
 
@@ -776,6 +809,8 @@ def get_environment(
 
     if section is not None:
         env = _filter_environment_section(env, section)
+    if key_filter is not None:
+        env = _filter_environment_keys(env, key_filter)
 
     return env
 

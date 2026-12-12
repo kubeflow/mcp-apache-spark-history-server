@@ -16,6 +16,7 @@ from spark_history_mcp.api_client.models.thread_stack_trace import ThreadStackTr
 from spark_history_mcp.tools.tools import (
     _build_stage_task_quantiles,
     _calculate_executor_metrics,
+    _filter_environment_keys,
     _filter_environment_section,
     _filter_threads,
     compare_job_performance,
@@ -1643,6 +1644,78 @@ class TestTools(unittest.TestCase):
 
         with self.assertRaises(ValueError):
             get_environment("spark-app-123", section="bogus", ctx=self.mock_ctx)
+
+    def test_filter_environment_keys_matches_names_case_insensitively(self):
+        """key_filter keeps entries whose name contains the text, ignoring case."""
+        env = Environment.from_dict(
+            {
+                "runtime": {"javaVersion": "17"},
+                "sparkProperties": [
+                    ["spark.sql.adaptive.enabled", "true"],
+                    ["spark.sql.adaptive.skewJoin.enabled", "true"],
+                    ["spark.executor.memory", "4g"],
+                ],
+                "systemProperties": [
+                    ["SPARK_SQL_ADAPTIVE_NOTE", "x"],
+                    ["os.name", "Linux"],
+                ],
+                "hadoopProperties": [["fs.defaultFS", "file:///"]],
+                "classpathEntries": [["/opt/spark/jars/x.jar", "System Classpath"]],
+            }
+        )
+        filtered = _filter_environment_keys(env, "  SQL.Adaptive ")
+        self.assertEqual(
+            [p[0] for p in filtered.spark_properties],
+            ["spark.sql.adaptive.enabled", "spark.sql.adaptive.skewJoin.enabled"],
+        )
+        self.assertEqual(filtered.system_properties, [])
+        self.assertEqual(filtered.hadoop_properties, [])
+        self.assertEqual(filtered.classpath_entries, [])
+        self.assertEqual(filtered.runtime.java_version, "17")
+        # The original is not modified.
+        self.assertEqual(len(env.spark_properties), 3)
+
+    def test_filter_environment_keys_matches_values_only_by_name(self):
+        """A match on the value alone does not keep an entry."""
+        filtered = _filter_environment_keys(self._environment(), "demo")
+        self.assertEqual(filtered.spark_properties, [])
+
+    def test_filter_environment_keys_rejects_empty_filter(self):
+        with self.assertRaises(ValueError):
+            _filter_environment_keys(self._environment(), "  ")
+
+    @patch("spark_history_mcp.tools.tools.get_client_or_default")
+    def test_get_environment_with_section_and_key_filter(self, mock_get_client):
+        """section and key_filter combine: one section, only matching names."""
+        mock_client = MagicMock()
+        mock_client.get_environment.return_value = Environment.from_dict(
+            {
+                "sparkProperties": [
+                    ["spark.executor.memory", "4g"],
+                    ["spark.app.name", "demo"],
+                ],
+                "systemProperties": [["java.vm.memory", "x"]],
+            }
+        )
+        mock_get_client.return_value = mock_client
+
+        env = get_environment(
+            "spark-app-123",
+            section="spark_properties",
+            key_filter="memory",
+            ctx=self.mock_ctx,
+        )
+        self.assertEqual(env.spark_properties, [["spark.executor.memory", "4g"]])
+        self.assertIsNone(env.system_properties)
+
+    @patch("spark_history_mcp.tools.tools.get_client_or_default")
+    def test_get_environment_without_key_filter_is_unchanged(self, mock_get_client):
+        mock_client = MagicMock()
+        mock_client.get_environment.return_value = self._environment()
+        mock_get_client.return_value = mock_client
+
+        env = get_environment("spark-app-123", ctx=self.mock_ctx)
+        self.assertEqual(env, self._environment())
 
     # Tests for compare_stages
     def test_build_stage_task_quantiles_maps_nested_metrics(self):
