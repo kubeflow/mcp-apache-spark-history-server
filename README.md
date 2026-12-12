@@ -110,7 +110,7 @@ spark-mcp
 | `list_sql_executions` | List SQL executions as curated summaries with status/description filters and sorting |
 | `get_sql_execution` | SQL execution header with opt-in plan, node metrics, jobs, and stages |
 | `compare_sql_executions` | Compare aggregated stage metrics between two SQL executions with opt-in plan diff |
-| `get_job_bottlenecks` | Identify bottlenecks across stages, tasks, and executors |
+| `get_job_bottlenecks` | Identify bottlenecks across stages, tasks, and executors, including data skew in the slowest stages |
 | `compare_job_environments` | Diff Spark configs between two applications |
 | `compare_job_performance` | Diff performance metrics between two applications |
 | `compare_stages` | Compare two stages (optionally across apps) with task p25/p50/p75/max quantiles |
