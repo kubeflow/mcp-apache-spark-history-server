@@ -38,7 +38,7 @@ func init() {
 		newThreaddumpCmd(),
 		newSQLCmd(),
 		newEnvironmentCmd(),
-		//newStorageCmd(),
+		newStorageCmd(),
 		newLogsCmd(),
 		newPrimeCmd(),
 		newCompareCmd(),

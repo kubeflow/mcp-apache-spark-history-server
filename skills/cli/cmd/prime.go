@@ -32,6 +32,8 @@ COMMANDS
   shs sql -a APP_ID EXEC_ID --initial-plan  Include initial AQE plans (implies --plan)
   shs env -a APP_ID               Show environment/config
   shs env -a APP_ID --section S   Show specific section (runtime|spark|system|hadoop|metrics|classpath)
+  shs storage -a APP_ID           List cached RDDs and DataFrames (largest first)
+  shs storage -a APP_ID RDD_ID    Get storage detail for a single cached RDD
   shs compare sql --app-a APP1 --app-b APP2 EXEC1 EXEC2        Compare SQL execution metrics
   shs compare sql --app-a APP1 --app-b APP2 --env               Compare Spark configurations
   shs compare sql --app-a APP1 --app-b APP2 --plans EXEC1 EXEC2 Compare SQL plan structure
@@ -73,6 +75,8 @@ COMMAND DETAILS
              --stage STAGE (optional, narrows --task search)  --stage-attempt N (optional)
   sql        --status completed|running|failed  --sort duration|id  --description TEXT  --plan  --summary  --initial-plan
   env        --section runtime|spark|system|hadoop|metrics|classpath
+  storage    --limit N  --distribution (per-executor breakdown)  --partitions (per-partition blocks)
+             Note: History Server needs spark.eventLog.logBlockUpdates.enabled=true; live UI always tracks blocks.
   compare    sql (default: metrics diff)  sql --env (config diff)  sql --plans (plan structure diff)
              apps (executors, jobs, stages, aggregate I/O)  stages (stage metrics + task quantiles)
 
@@ -108,6 +112,7 @@ DEFAULT SORT
   stages:     failed → complete → active → pending → skipped, then duration desc
   executors:  active first, then by task time descending
   sql:        failed first, then by duration descending
+  storage:    total size (memory + disk) descending, then ID ascending
 
 OUTPUT
   -o txt    Human-readable tables (default).

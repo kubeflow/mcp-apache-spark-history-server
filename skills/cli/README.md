@@ -345,6 +345,8 @@ Env vars merge on top of the config file, so you can keep a base config and over
 | `shs compare sql --app-a A --app-b B E1 E2` | Compare SQL execution metrics across apps |
 | `shs compare apps --app-a A --app-b B` | Compare app-level performance metrics |
 | `shs env -a APP` | Environment and Spark config |
+| `shs storage -a APP` | List cached RDDs and DataFrames |
+| `shs storage -a APP RDD_ID` | Cached RDD detail (optional `--distribution`, `--partitions`) |
 | `shs version` | CLI and server Spark version |
 
 All list commands support `--limit`, `--status`, `--sort`. Use `--help` on any command for details.
