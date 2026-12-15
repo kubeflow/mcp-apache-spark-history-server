@@ -101,7 +101,7 @@ spark-mcp
 | `get_resource_usage_timeline` | Chronological executor add/remove timeline with resource totals |
 | `get_executor_thread_dump` | JVM thread dump with state/name/blocked filters ([live Spark UI](docs/configuration.md#running-applications-live-spark-ui) only) |
 | `list_cached_rdds` | Cached RDDs/DataFrames with storage level, partitions, and memory/disk usage ([live UI or block update logging](docs/configuration.md#running-applications-live-spark-ui)) |
-| `get_environment` | Spark config, JVM info, system properties, classpath (optional `section` filter) |
+| `get_environment` | Spark config, JVM info, system properties, classpath (optional `section` and `key_filter` filters) |
 
 #### SQL, Bottleneck & Comparative Analysis
 
