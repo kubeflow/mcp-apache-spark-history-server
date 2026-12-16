@@ -1,0 +1,195 @@
+# Real task error messages from Spark 4.1.0 on Kubernetes (kind).
+
+corrupt_parquet_caused_by: |
+  org.apache.spark.SparkException: [FAILED_READ_FILE.NO_HINT] Encountered error while reading file file:///data/work/corrupt/part-00001-5308996d-393f-485e-9299-739d2507db0c-c000.snappy.parquet.  SQLSTATE: KD001
+  	at org.apache.spark.sql.errors.QueryExecutionErrors$.cannotReadFilesError(QueryExecutionErrors.scala:911)
+  	at org.apache.spark.sql.execution.datasources.v2.FileDataSourceV2$.attachFilePath(FileDataSourceV2.scala:142)
+  	at org.apache.spark.sql.execution.datasources.FileScanRDD$$anon$1.hasNext(FileScanRDD.scala:141)
+  	at org.apache.spark.sql.execution.FileSourceScanExec$$anon$1.hasNext(DataSourceScanExec.scala:773)
+  	at org.apache.spark.sql.catalyst.expressions.GeneratedClass$GeneratedIteratorForCodegenStage1.columnartorow_nextBatch_0$(Unknown Source)
+  	at org.apache.spark.sql.catalyst.expressions.GeneratedClass$GeneratedIteratorForCodegenStage1.processNext(Unknown Source)
+  	at org.apache.spark.sql.execution.BufferedRowIterator.hasNext(BufferedRowIterator.java:43)
+  	at org.apache.spark.sql.execution.WholeStageCodegenEvaluatorFactory$WholeStageCodegenPartitionEvaluator$$anon$1.hasNext(WholeStageCodegenEvaluatorFactory.scala:50)
+  	at org.apache.spark.sql.execution.SparkPlan.$anonfun$getByteArrayRdd$1(SparkPlan.scala:402)
+  	at org.apache.spark.rdd.RDD.$anonfun$mapPartitionsInternal$2(RDD.scala:901)
+  	at org.apache.spark.rdd.RDD.$anonfun$mapPartitionsInternal$2$adapted(RDD.scala:901)
+  	at org.apache.spark.rdd.MapPartitionsRDD.compute(MapPartitionsRDD.scala:52)
+  	at org.apache.spark.rdd.RDD.computeOrReadCheckpoint(RDD.scala:374)
+  	at org.apache.spark.rdd.RDD.iterator(RDD.scala:338)
+  	at org.apache.spark.scheduler.ResultTask.runTask(ResultTask.scala:93)
+  	at org.apache.spark.TaskContext.runTaskWithListeners(TaskContext.scala:180)
+  	at org.apache.spark.scheduler.Task.run(Task.scala:147)
+  	at org.apache.spark.executor.Executor$TaskRunner.$anonfun$run$5(Executor.scala:679)
+  	at org.apache.spark.util.SparkErrorUtils.tryWithSafeFinally(SparkErrorUtils.scala:86)
+  	at org.apache.spark.util.SparkErrorUtils.tryWithSafeFinally$(SparkErrorUtils.scala:83)
+  	at org.apache.spark.util.Utils$.tryWithSafeFinally(Utils.scala:97)
+  	at org.apache.spark.executor.Executor$TaskRunner.run(Executor.scala:682)
+  	at java.base/java.util.concurrent.ThreadPoolExecutor.runWorker(ThreadPoolExecutor.java:1144)
+  	at java.base/java.util.concurrent.ThreadPoolExecutor$Worker.run(ThreadPoolExecutor.java:642)
+  	at java.base/java.lang.Thread.run(Thread.java:1583)
+  Caused by: org.apache.hadoop.fs.ChecksumException: Checksum error: file:/data/work/corrupt/part-00001-5308996d-393f-485e-9299-739d2507db0c-c000.snappy.parquet at 0 exp: 449684540 got: 1851153524
+  	at org.apache.hadoop.fs.ChecksumFileSystem$ChecksumFSInputChecker.checkBytes(ChecksumFileSystem.java:431)
+  	at org.apache.hadoop.fs.ChecksumFileSystem$ChecksumFSInputChecker.lambda$readVectored$1(ChecksumFileSystem.java:504)
+  	at java.base/java.util.concurrent.CompletableFuture.biApply(CompletableFuture.java:1311)
+  	at java.base/java.util.concurrent.CompletableFuture$BiApply.tryFire(CompletableFuture.java:1280)
+  	at java.base/java.util.concurrent.CompletableFuture$Completion.exec(CompletableFuture.java:483)
+  	at java.base/java.util.concurrent.ForkJoinTask.doExec(ForkJoinTask.java:387)
+  	at java.base/java.util.concurrent.ForkJoinPool$WorkQueue.topLevelExec(ForkJoinPool.java:1312)
+  	at java.base/java.util.concurrent.ForkJoinPool.scan(ForkJoinPool.java:1843)
+  	at java.base/java.util.concurrent.ForkJoinPool.runWorker(ForkJoinPool.java:1808)
+  	at java.base/java.util.concurrent.ForkJoinWorkerThread.run(ForkJoinWorkerThread.java:188)
+
+stage_cancelled: |-
+  Stage cancelled: [FAILED_READ_FILE.NO_HINT] Encountered error while reading file file:///data/work/corrupt/part-00001-5308996d-393f-485e-9299-739d2507db0c-c000.snappy.parquet.  SQLSTATE: KD001
+
+python_long_message: |
+  org.apache.spark.api.python.PythonException: Traceback (most recent call last):
+    File "/opt/spark/python/lib/pyspark.zip/pyspark/worker.py", line 3386, in main
+      process()
+    File "/opt/spark/python/lib/pyspark.zip/pyspark/worker.py", line 3377, in process
+      serializer.dump_stream(out_iter, outfile)
+    File "/opt/spark/python/lib/pyspark.zip/pyspark/serializers.py", line 273, in dump_stream
+      vs = list(itertools.islice(iterator, batch))
+    File "/data/error_samples.py", line 43, in check
+      raise ValueError(f"bad record {row}: {record}")
+  ValueError: bad record 0: {'field_0': 'vvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvv', 'field_1': 'vvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvv', 'field_2': 'vvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvv', 'field_3': 'vvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvv', 'field_4': 'vvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvv', 'field_5': 'vvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvv', 'field_6': 'vvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvv', 'field_7': 'vvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvv', 'field_8': 'vvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvv', 'field_9': 'vvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvv', 'field_10': 'vvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvv', 'field_11': 'vvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvv', 'field_12': 'vvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvv', 'field_13': 'vvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvv', 'field_14': 'vvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvv', 'field_15': 'vvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvv', 'field_16': 'vvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvv', 'field_17': 'vvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvv', 'field_18': 'vvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvv', 'field_19': 'vvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvv', 'field_20': 'vvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvv', 'field_21': 'vvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvv', 'field_22': 'vvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvv', 'field_23': 'vvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvv', 'field_24': 'vvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvv', 'field_25': 'vvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvv', 'field_26': 'vvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvv', 'field_27': 'vvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvv', 'field_28': 'vvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvv', 'field_29': 'vvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvv', 'field_30': 'vvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvv', 'field_31': 'vvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvv', 'field_32': 'vvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvv', 'field_33': 'vvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvv', 'field_34': 'vvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvv', 'field_35': 'vvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvv', 'field_36': 'vvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvv', 'field_37': 'vvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvv', 'field_38': 'vvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvv', 'field_39': 'vvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvv', 'field_40': 'vvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvv', 'field_41': 'vvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvv', 'field_42': 'vvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvv', 'field_43': 'vvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvv', 'field_44': 'vvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvv', 'field_45': 'vvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvv', 'field_46': 'vvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvv', 'field_47': 'vvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvv', 'field_48': 'vvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvv', 'field_49': 'vvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvv', 'field_50': 'vvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvv', 'field_51': 'vvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvv', 'field_52': 'vvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvv', 'field_53': 'vvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvv', 'field_54': 'vvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvv', 'field_55': 'vvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvv', 'field_56': 'vvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvv', 'field_57': 'vvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvv', 'field_58': 'vvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvv', 'field_59': 'vvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvv', 'field_60': 'vvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvv', 'field_61': 'vvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvv', 'field_62': 'vvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvv', 'field_63': 'vvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvv', 'field_64': 'vvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvv', 'field_65': 'vvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvv', 'field_66': 'vvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvv', 'field_67': 'vvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvv', 'field_68': 'vvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvv', 'field_69': 'vvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvv', 'field_70': 'vvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvv', 'field_71': 'vvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvv', 'field_72': 'vvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvv', 'field_73': 'vvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvv', 'field_74': 'vvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvv', 'field_75': 'vvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvv', 'field_76': 'vvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvv', 'field_77': 'vvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvv', 'field_78': 'vvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvv', 'field_79': 'vvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvv', 'field_80': 'vvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvv', 'field_81': 'vvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvv', 'field_82': 'vvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvv', 'field_83': 'vvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvv', 'field_84': 'vvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvv', 'field_85': 'vvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvv', 'field_86': 'vvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvv', 'field_87': 'vvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvv', 'field_88': 'vvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvv', 'field_89': 'vvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvv', 'field_90': 'vvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvv', 'field_91': 'vvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvv', 'field_92': 'vvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvv', 'field_93': 'vvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvv', 'field_94': 'vvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvv', 'field_95': 'vvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvv', 'field_96': 'vvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvv', 'field_97': 'vvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvv', 'field_98': 'vvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvv', 'field_99': 'vvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvv', 'field_100': 'vvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvv', 'field_101': 'vvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvv', 'field_102': 'vvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvv', 'field_103': 'vvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvv', 'field_104': 'vvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvv', 'field_105': 'vvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvv', 'field_106': 'vvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvv', 'field_107': 'vvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvv', 'field_108': 'vvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvv', 'field_109': 'vvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvv', 'field_110': 'vvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvv', 'field_111': 'vvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvv', 'field_112': 'vvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvv', 'field_113': 'vvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvv', 'field_114': 'vvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvv', 'field_115': 'vvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvv', 'field_116': 'vvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvv', 'field_117': 'vvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvv', 'field_118': 'vvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvv', 'field_119': 'vvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvv'}
+
+  	at org.apache.spark.api.python.BasePythonRunner$ReaderIterator.handlePythonException(PythonRunner.scala:645)
+  	at org.apache.spark.api.python.PythonRunner$$anon$3.read(PythonRunner.scala:1029)
+  	at org.apache.spark.api.python.PythonRunner$$anon$3.read(PythonRunner.scala:1014)
+  	at org.apache.spark.api.python.BasePythonRunner$ReaderIterator.hasNext(PythonRunner.scala:596)
+  	at org.apache.spark.InterruptibleIterator.hasNext(InterruptibleIterator.scala:37)
+  	at scala.collection.mutable.Growable.addAll(Growable.scala:61)
+  	at scala.collection.mutable.Growable.addAll$(Growable.scala:57)
+  	at scala.collection.mutable.ArrayBuilder.addAll(ArrayBuilder.scala:75)
+  	at scala.collection.IterableOnceOps.toArray(IterableOnce.scala:1528)
+  	at scala.collection.IterableOnceOps.toArray$(IterableOnce.scala:1521)
+  	at org.apache.spark.InterruptibleIterator.toArray(InterruptibleIterator.scala:28)
+  	at org.apache.spark.rdd.RDD.$anonfun$collect$2(RDD.scala:1057)
+  	at org.apache.spark.SparkContext.$anonfun$runJob$5(SparkContext.scala:2536)
+  	at org.apache.spark.scheduler.ResultTask.runTask(ResultTask.scala:93)
+  	at org.apache.spark.TaskContext.runTaskWithListeners(TaskContext.scala:180)
+  	at org.apache.spark.scheduler.Task.run(Task.scala:147)
+  	at org.apache.spark.executor.Executor$TaskRunner.$anonfun$run$5(Executor.scala:679)
+  	at org.apache.spark.util.SparkErrorUtils.tryWithSafeFinally(SparkErrorUtils.scala:86)
+  	at org.apache.spark.util.SparkErrorUtils.tryWithSafeFinally$(SparkErrorUtils.scala:83)
+  	at org.apache.spark.util.Utils$.tryWithSafeFinally(Utils.scala:97)
+  	at org.apache.spark.executor.Executor$TaskRunner.run(Executor.scala:682)
+  	at java.base/java.util.concurrent.ThreadPoolExecutor.runWorker(ThreadPoolExecutor.java:1144)
+  	at java.base/java.util.concurrent.ThreadPoolExecutor$Worker.run(ThreadPoolExecutor.java:642)
+  	at java.base/java.lang.Thread.run(Thread.java:1583)
+
+executor_deleted: |-
+  ExecutorLostFailure (executor 1 exited unrelated to the running tasks) Reason: The executor with id 1 was deleted by a user or the framework.
+
+fetch_failed: |-
+  FetchFailed(null, shuffleId=1, mapIndex=-1, mapId=-1, reduceId=3, message=
+  org.apache.spark.shuffle.MetadataFetchFailedException: Missing an output location for shuffle 1 partition 3
+  	at org.apache.spark.MapOutputTracker$.validateStatus(MapOutputTracker.scala:1781)
+  	at org.apache.spark.MapOutputTracker$.$anonfun$convertMapStatuses$11(MapOutputTracker.scala:1726)
+  	at org.apache.spark.MapOutputTracker$.$anonfun$convertMapStatuses$11$adapted(MapOutputTracker.scala:1725)
+  	at scala.collection.IterableOnceOps.foreach(IterableOnce.scala:630)
+  	at scala.collection.IterableOnceOps.foreach$(IterableOnce.scala:628)
+  	at scala.collection.AbstractIterator.foreach(Iterator.scala:1313)
+  	at org.apache.spark.MapOutputTracker$.convertMapStatuses(MapOutputTracker.scala:1725)
+  	at org.apache.spark.MapOutputTrackerWorker.getMapSizesByExecutorIdImpl(MapOutputTracker.scala:1359)
+  	at org.apache.spark.MapOutputTrackerWorker.getMapSizesByExecutorId(MapOutputTracker.scala:1321)
+  	at org.apache.spark.shuffle.sort.SortShuffleManager.getReader(SortShuffleManager.scala:135)
+  	at org.apache.spark.shuffle.ShuffleManager.getReader(ShuffleManager.scala:67)
+  	at org.apache.spark.shuffle.ShuffleManager.getReader$(ShuffleManager.scala:61)
+  	at org.apache.spark.shuffle.sort.SortShuffleManager.getReader(SortShuffleManager.scala:73)
+  	at org.apache.spark.rdd.ShuffledRDD.compute(ShuffledRDD.scala:106)
+  	at org.apache.spark.rdd.RDD.computeOrReadCheckpoint(RDD.scala:374)
+  	at org.apache.spark.rdd.RDD.iterator(RDD.scala:338)
+  	at org.apache.spark.rdd.MapPartitionsRDD.compute(MapPartitionsRDD.scala:52)
+  	at org.apache.spark.rdd.RDD.computeOrReadCheckpoint(RDD.scala:374)
+  	at org.apache.spark.rdd.RDD.iterator(RDD.scala:338)
+  	at org.apache.spark.api.python.PythonRDD.compute(PythonRDD.scala:72)
+  	at org.apache.spark.rdd.RDD.computeOrReadCheckpoint(RDD.scala:374)
+  	at org.apache.spark.rdd.RDD.iterator(RDD.scala:338)
+  	at org.apache.spark.scheduler.ResultTask.runTask(ResultTask.scala:93)
+  	at org.apache.spark.TaskContext.runTaskWithListeners(TaskContext.scala:180)
+  	at org.apache.spark.scheduler.Task.run(Task.scala:147)
+  	at org.apache.spark.executor.Executor$TaskRunner.$anonfun$run$5(Executor.scala:679)
+  	at org.apache.spark.util.SparkErrorUtils.tryWithSafeFinally(SparkErrorUtils.scala:86)
+  	at org.apache.spark.util.SparkErrorUtils.tryWithSafeFinally$(SparkErrorUtils.scala:83)
+  	at org.apache.spark.util.Utils$.tryWithSafeFinally(Utils.scala:97)
+  	at org.apache.spark.executor.Executor$TaskRunner.run(Executor.scala:682)
+  	at java.base/java.util.concurrent.ThreadPoolExecutor.runWorker(ThreadPoolExecutor.java:1144)
+  	at java.base/java.util.concurrent.ThreadPoolExecutor$Worker.run(ThreadPoolExecutor.java:642)
+  	at java.base/java.lang.Thread.run(Thread.java:1583)
+
+  )
+
+executor_oom_killed: "ExecutorLostFailure (executor 2 exited caused by one of the running tasks) Reason: \n\
+  The executor with id 2 exited with exit code 137(SIGKILL, possible container OOM).\n\
+  \n\
+  \n\
+  \n\
+  The API gave the following container statuses:\n\
+  \n\
+  \n\
+  \t container name: spark-kubernetes-executor\n\
+  \t container image: docker.io/apache/spark:4.1.0\n\
+  \t container state: terminated\n\
+  \t container started at: 2026-12-16T23:40:29Z\n\
+  \t container finished at: 2026-12-16T23:42:21Z\n\
+  \t exit code: 137\n\
+  \t termination reason: OOMKilled\n\
+  \ \ \ \ \ \ "
+
+corrupt_parquet_nested_caused_by: |
+  org.apache.spark.SparkException: [FAILED_READ_FILE.NO_HINT] Encountered error while reading file file:///data/work/corrupt-pages-vectorized/part-00000-3d733f13-7c9c-48dc-a375-fe4a304cbb20-c000.snappy.parquet.  SQLSTATE: KD001
+  	at org.apache.spark.sql.errors.QueryExecutionErrors$.cannotReadFilesError(QueryExecutionErrors.scala:911)
+  	at org.apache.spark.sql.execution.datasources.v2.FileDataSourceV2$.attachFilePath(FileDataSourceV2.scala:142)
+  	at org.apache.spark.sql.execution.datasources.FileScanRDD$$anon$1.hasNext(FileScanRDD.scala:141)
+  	at org.apache.spark.sql.execution.FileSourceScanExec$$anon$1.hasNext(DataSourceScanExec.scala:773)
+  	at org.apache.spark.sql.catalyst.expressions.GeneratedClass$GeneratedIteratorForCodegenStage1.columnartorow_nextBatch_0$(Unknown Source)
+  	at org.apache.spark.sql.catalyst.expressions.GeneratedClass$GeneratedIteratorForCodegenStage1.hashAgg_doAggregateWithoutKey_0$(Unknown Source)
+  	at org.apache.spark.sql.catalyst.expressions.GeneratedClass$GeneratedIteratorForCodegenStage1.processNext(Unknown Source)
+  	at org.apache.spark.sql.execution.BufferedRowIterator.hasNext(BufferedRowIterator.java:43)
+  	at org.apache.spark.sql.execution.WholeStageCodegenEvaluatorFactory$WholeStageCodegenPartitionEvaluator$$anon$1.hasNext(WholeStageCodegenEvaluatorFactory.scala:50)
+  	at scala.collection.Iterator$$anon$9.hasNext(Iterator.scala:593)
+  	at org.apache.spark.shuffle.sort.BypassMergeSortShuffleWriter.write(BypassMergeSortShuffleWriter.java:153)
+  	at org.apache.spark.shuffle.ShuffleWriteProcessor.write(ShuffleWriteProcessor.scala:57)
+  	at org.apache.spark.scheduler.ShuffleMapTask.runTask(ShuffleMapTask.scala:111)
+  	at org.apache.spark.scheduler.ShuffleMapTask.runTask(ShuffleMapTask.scala:54)
+  	at org.apache.spark.TaskContext.runTaskWithListeners(TaskContext.scala:180)
+  	at org.apache.spark.scheduler.Task.run(Task.scala:147)
+  	at org.apache.spark.executor.Executor$TaskRunner.$anonfun$run$5(Executor.scala:679)
+  	at org.apache.spark.util.SparkErrorUtils.tryWithSafeFinally(SparkErrorUtils.scala:86)
+  	at org.apache.spark.util.SparkErrorUtils.tryWithSafeFinally$(SparkErrorUtils.scala:83)
+  	at org.apache.spark.util.Utils$.tryWithSafeFinally(Utils.scala:97)
+  	at org.apache.spark.executor.Executor$TaskRunner.run(Executor.scala:682)
+  	at java.base/java.util.concurrent.ThreadPoolExecutor.runWorker(ThreadPoolExecutor.java:1144)
+  	at java.base/java.util.concurrent.ThreadPoolExecutor$Worker.run(ThreadPoolExecutor.java:642)
+  	at java.base/java.lang.Thread.run(Thread.java:1583)
+  Caused by: java.io.IOException: can not read class org.apache.parquet.format.PageHeader: don't know what type: 15
+  	at org.apache.parquet.format.Util.read(Util.java:393)
+  	at org.apache.parquet.format.Util.readPageHeader(Util.java:133)
+  	at org.apache.parquet.hadoop.ParquetFileReader$Chunk.readPageHeader(ParquetFileReader.java:1897)
+  	at org.apache.parquet.hadoop.ParquetFileReader$Chunk.readAllPages(ParquetFileReader.java:1959)
+  	at org.apache.parquet.hadoop.ParquetFileReader$Chunk.readAllPages(ParquetFileReader.java:1920)
+  	at org.apache.parquet.hadoop.ParquetFileReader.readChunkPages(ParquetFileReader.java:1454)
+  	at org.apache.parquet.hadoop.ParquetFileReader.internalReadRowGroup(ParquetFileReader.java:1188)
+  	at org.apache.parquet.hadoop.ParquetFileReader.readNextRowGroup(ParquetFileReader.java:1135)
+  	at org.apache.parquet.hadoop.ParquetFileReader.readNextFilteredRowGroup(ParquetFileReader.java:1380)
+  	at org.apache.spark.sql.execution.datasources.parquet.SpecificParquetRecordReaderBase$ParquetRowGroupReaderImpl.readNextRowGroup(SpecificParquetRecordReaderBase.java:292)
+  	at org.apache.spark.sql.execution.datasources.parquet.VectorizedParquetRecordReader.checkEndOfRowGroup(VectorizedParquetRecordReader.java:481)
+  	at org.apache.spark.sql.execution.datasources.parquet.VectorizedParquetRecordReader.nextBatch(VectorizedParquetRecordReader.java:399)
+  	at org.apache.spark.sql.execution.datasources.parquet.VectorizedParquetRecordReader.nextKeyValue(VectorizedParquetRecordReader.java:238)
+  	at org.apache.spark.sql.execution.datasources.RecordReaderIterator.hasNext(RecordReaderIterator.scala:39)
+  	at org.apache.spark.sql.execution.datasources.FileScanRDD$$anon$1.hasNext0(FileScanRDD.scala:130)
+  	at org.apache.spark.sql.execution.datasources.FileScanRDD$$anon$1.nextIterator(FileScanRDD.scala:292)
+  	at org.apache.spark.sql.execution.datasources.FileScanRDD$$anon$1.hasNext0(FileScanRDD.scala:130)
+  	at org.apache.spark.sql.execution.datasources.FileScanRDD$$anon$1.hasNext(FileScanRDD.scala:139)
+  	... 21 more
+  Caused by: shaded.parquet.org.apache.thrift.protocol.TProtocolException: don't know what type: 15
+  	at shaded.parquet.org.apache.thrift.protocol.TCompactProtocol.getTType(TCompactProtocol.java:900)
+  	at shaded.parquet.org.apache.thrift.protocol.TCompactProtocol.readFieldBegin(TCompactProtocol.java:551)
+  	at org.apache.parquet.format.InterningProtocol.readFieldBegin(InterningProtocol.java:188)
+  	at org.apache.parquet.format.PageHeader$PageHeaderStandardScheme.read(PageHeader.java:1003)
+  	at org.apache.parquet.format.PageHeader$PageHeaderStandardScheme.read(PageHeader.java:995)
+  	at org.apache.parquet.format.PageHeader.read(PageHeader.java:870)
+  	at org.apache.parquet.format.Util.read(Util.java:390)
+  	... 38 more

@@ -230,3 +230,51 @@ class FailedTask(BaseModel):
     error_message: Optional[str] = Field(None, alias="errorMessage")
 
     model_config = ConfigDict(populate_by_name=True)
+
+
+class StageTask(BaseModel):
+    """One task with flat metrics, without accumulator updates or executor log links."""
+
+    task_id: Optional[int] = Field(None, alias="taskId")
+    index: Optional[int] = None
+    partition_id: Optional[int] = Field(None, alias="partitionId")
+    attempt: Optional[int] = None
+    status: Optional[str] = None
+    speculative: Optional[bool] = None
+    executor_id: Optional[str] = Field(None, alias="executorId")
+    host: Optional[str] = None
+    task_locality: Optional[str] = Field(None, alias="taskLocality")
+    launch_time: Optional[str] = Field(None, alias="launchTime")
+    duration: Optional[int] = None
+    scheduler_delay: Optional[int] = Field(None, alias="schedulerDelay")
+    getting_result_time: Optional[int] = Field(None, alias="gettingResultTime")
+    executor_deserialize_time: Optional[int] = Field(
+        None, alias="executorDeserializeTime"
+    )
+    executor_run_time: Optional[int] = Field(None, alias="executorRunTime")
+    executor_cpu_time_ns: Optional[int] = Field(None, alias="executorCpuTimeNs")
+    jvm_gc_time: Optional[int] = Field(None, alias="jvmGcTime")
+    result_serialization_time: Optional[int] = Field(
+        None, alias="resultSerializationTime"
+    )
+    result_size: Optional[int] = Field(None, alias="resultSize")
+    peak_execution_memory: Optional[int] = Field(None, alias="peakExecutionMemory")
+    memory_bytes_spilled: Optional[int] = Field(None, alias="memoryBytesSpilled")
+    disk_bytes_spilled: Optional[int] = Field(None, alias="diskBytesSpilled")
+    input_bytes: Optional[int] = Field(None, alias="inputBytes")
+    input_records: Optional[int] = Field(None, alias="inputRecords")
+    output_bytes: Optional[int] = Field(None, alias="outputBytes")
+    output_records: Optional[int] = Field(None, alias="outputRecords")
+    shuffle_read_bytes: Optional[int] = Field(None, alias="shuffleReadBytes")
+    shuffle_remote_bytes_read: Optional[int] = Field(
+        None, alias="shuffleRemoteBytesRead"
+    )
+    shuffle_read_records: Optional[int] = Field(None, alias="shuffleReadRecords")
+    shuffle_fetch_wait_time: Optional[int] = Field(None, alias="shuffleFetchWaitTime")
+    shuffle_write_bytes: Optional[int] = Field(None, alias="shuffleWriteBytes")
+    shuffle_write_records: Optional[int] = Field(None, alias="shuffleWriteRecords")
+    shuffle_write_time_ns: Optional[int] = Field(None, alias="shuffleWriteTimeNs")
+    error_message: Optional[str] = Field(None, alias="errorMessage")
+    error_message_truncated: bool = Field(False, alias="errorMessageTruncated")
+
+    model_config = ConfigDict(populate_by_name=True)

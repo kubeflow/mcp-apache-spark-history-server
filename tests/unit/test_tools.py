@@ -1,6 +1,9 @@
 import unittest
 from datetime import datetime, timedelta
+from pathlib import Path
 from unittest.mock import MagicMock, patch
+
+import yaml
 
 from spark_history_mcp.api.spark_client import SparkRestClient
 from spark_history_mcp.api_client.models.application import Application
@@ -11,14 +14,19 @@ from spark_history_mcp.api_client.models.job import Job
 from spark_history_mcp.api_client.models.rdd_storage_info import RDDStorageInfo
 from spark_history_mcp.api_client.models.sql_execution import SQLExecution
 from spark_history_mcp.api_client.models.stage_data import StageData
+from spark_history_mcp.api_client.models.task import Task
 from spark_history_mcp.api_client.models.task_metrics_summary import TaskMetricsSummary
 from spark_history_mcp.api_client.models.thread_stack_trace import ThreadStackTrace
+from spark_history_mcp.models.mcp_types import StageTask
 from spark_history_mcp.tools.tools import (
+    _ERROR_LINE_LIMIT,
+    _ERROR_MESSAGE_LIMIT,
     _build_stage_task_quantiles,
     _calculate_executor_metrics,
     _filter_environment_keys,
     _filter_environment_section,
     _filter_threads,
+    _shorten_error_message,
     compare_job_performance,
     compare_sql_executions,
     compare_stages,
@@ -36,6 +44,7 @@ from spark_history_mcp.tools.tools import (
     list_jobs,
     list_sql_executions,
     list_stage_task_failures,
+    list_stage_tasks,
     list_stages,
 )
 
@@ -1979,6 +1988,243 @@ class TestTools(unittest.TestCase):
         with self.assertRaises(ValueError):
             list_stage_task_failures("app-1", 999, ctx=self.mock_ctx)
 
+    def _stage_tasks_client(self, mock_get_client, tasks=()):
+        mock_client = MagicMock()
+        attempt0 = MagicMock()
+        attempt0.attempt_id = 0
+        attempt1 = MagicMock()
+        attempt1.attempt_id = 1
+        mock_client.list_stage_attempts.return_value = [attempt0, attempt1]
+        mock_client.list_stage_tasks.return_value = list(tasks)
+        mock_get_client.return_value = mock_client
+        return mock_client
+
+    @patch("spark_history_mcp.tools.tools.get_client_or_default")
+    def test_list_stage_tasks_defaults(self, mock_get_client):
+        mock_client = self._stage_tasks_client(mock_get_client)
+
+        list_stage_tasks("app-1", 5, ctx=self.mock_ctx)
+
+        mock_client.list_stage_tasks.assert_called_once_with(
+            app_id="app-1",
+            stage_id=5,
+            attempt_id=1,
+            status=None,
+            sort_by="ID",
+            offset=0,
+            length=20,
+            app_attempt_id=None,
+        )
+
+    @patch("spark_history_mcp.tools.tools.get_client_or_default")
+    def test_list_stage_tasks_flattens_metrics(self, mock_get_client):
+        task = Task.from_dict(
+            {
+                "taskId": 47,
+                "index": 1,
+                "attempt": 0,
+                "partitionId": 1,
+                "launchTime": "2026-04-15T20:59:58.367GMT",
+                "duration": 1063,
+                "executorId": "3",
+                "host": "h1",
+                "status": "SUCCESS",
+                "taskLocality": "NODE_LOCAL",
+                "speculative": False,
+                "accumulatorUpdates": [{"id": 1, "name": "x", "value": "1"}],
+                "executorLogs": {"stdout": "http://h1/stdout"},
+                "schedulerDelay": 4,
+                "gettingResultTime": 2,
+                "taskMetrics": {
+                    "executorDeserializeTime": 17,
+                    "executorRunTime": 1042,
+                    "executorCpuTime": 981187381,
+                    "resultSize": 5479,
+                    "jvmGcTime": 42,
+                    "resultSerializationTime": 1,
+                    "memoryBytesSpilled": 20971200,
+                    "diskBytesSpilled": 17588552,
+                    "peakExecutionMemory": 6291392,
+                    "inputMetrics": {"bytesRead": 10, "recordsRead": 1},
+                    "outputMetrics": {"bytesWritten": 20, "recordsWritten": 2},
+                    "shuffleReadMetrics": {
+                        "fetchWaitTime": 7,
+                        "remoteBytesRead": 100,
+                        "localBytesRead": 50,
+                        "recordsRead": 3,
+                    },
+                    "shuffleWriteMetrics": {
+                        "bytesWritten": 30,
+                        "writeTime": 9000,
+                        "recordsWritten": 4,
+                    },
+                },
+            }
+        )
+        self._stage_tasks_client(mock_get_client, [task])
+
+        [result] = list_stage_tasks("app-1", 5, ctx=self.mock_ctx)
+
+        self.assertEqual(
+            result,
+            StageTask(
+                task_id=47,
+                index=1,
+                partition_id=1,
+                attempt=0,
+                status="SUCCESS",
+                speculative=False,
+                executor_id="3",
+                host="h1",
+                task_locality="NODE_LOCAL",
+                launch_time="2026-04-15T20:59:58.367GMT",
+                duration=1063,
+                scheduler_delay=4,
+                getting_result_time=2,
+                executor_deserialize_time=17,
+                executor_run_time=1042,
+                executor_cpu_time_ns=981187381,
+                jvm_gc_time=42,
+                result_serialization_time=1,
+                result_size=5479,
+                peak_execution_memory=6291392,
+                memory_bytes_spilled=20971200,
+                disk_bytes_spilled=17588552,
+                input_bytes=10,
+                input_records=1,
+                output_bytes=20,
+                output_records=2,
+                shuffle_read_bytes=150,
+                shuffle_remote_bytes_read=100,
+                shuffle_read_records=3,
+                shuffle_fetch_wait_time=7,
+                shuffle_write_bytes=30,
+                shuffle_write_records=4,
+                shuffle_write_time_ns=9000,
+            ),
+        )
+
+    @patch("spark_history_mcp.tools.tools.get_client_or_default")
+    def test_list_stage_tasks_without_metrics(self, mock_get_client):
+        task = Task(taskId=9, status="RUNNING")
+        self._stage_tasks_client(mock_get_client, [task])
+
+        [result] = list_stage_tasks("app-1", 5, ctx=self.mock_ctx)
+
+        self.assertEqual(result, StageTask(task_id=9, status="RUNNING"))
+
+    @patch("spark_history_mcp.tools.tools.get_client_or_default")
+    def test_list_stage_tasks_status_filter(self, mock_get_client):
+        mock_client = self._stage_tasks_client(mock_get_client)
+
+        for status in ("running", "success", "killed", "failed", "unknown"):
+            with self.subTest(status=status):
+                mock_client.list_stage_tasks.reset_mock()
+                list_stage_tasks("app-1", 5, status=status, ctx=self.mock_ctx)
+                self.assertEqual(
+                    mock_client.list_stage_tasks.call_args.kwargs["status"], status
+                )
+
+    @patch("spark_history_mcp.tools.tools.get_client_or_default")
+    def test_list_stage_tasks_sort_modes(self, mock_get_client):
+        mock_client = self._stage_tasks_client(mock_get_client)
+
+        for sort_by, spark_sort_by in (
+            ("id", "ID"),
+            ("executor-run-time", "-runtime"),
+            ("executor-run-time-asc", "runtime"),
+        ):
+            with self.subTest(sort_by=sort_by):
+                list_stage_tasks("app-1", 5, sort_by=sort_by, ctx=self.mock_ctx)
+                self.assertEqual(
+                    mock_client.list_stage_tasks.call_args.kwargs["sort_by"],
+                    spark_sort_by,
+                )
+
+    @patch("spark_history_mcp.tools.tools.get_client_or_default")
+    def test_list_stage_tasks_forwards_pagination_and_attempts(self, mock_get_client):
+        mock_client = self._stage_tasks_client(mock_get_client)
+
+        list_stage_tasks(
+            "app-1",
+            5,
+            stage_attempt_id=0,
+            app_attempt_id="2",
+            offset=40,
+            length=10,
+            ctx=self.mock_ctx,
+        )
+
+        mock_client.list_stage_attempts.assert_not_called()
+        mock_client.list_stage_tasks.assert_called_once_with(
+            app_id="app-1",
+            stage_id=5,
+            attempt_id=0,
+            status=None,
+            sort_by="ID",
+            offset=40,
+            length=10,
+            app_attempt_id="2",
+        )
+
+    @patch("spark_history_mcp.tools.tools.get_client_or_default")
+    def test_list_stage_tasks_resolves_stage_attempt_in_app_attempt(
+        self, mock_get_client
+    ):
+        mock_client = self._stage_tasks_client(mock_get_client)
+
+        list_stage_tasks("app-1", 5, app_attempt_id="1", ctx=self.mock_ctx)
+
+        mock_client.list_stage_attempts.assert_called_once_with(
+            app_id="app-1",
+            stage_id=5,
+            details=False,
+            with_summaries=False,
+            app_attempt_id="1",
+        )
+        self.assertEqual(mock_client.list_stage_tasks.call_args.kwargs["attempt_id"], 1)
+
+    @patch("spark_history_mcp.tools.tools.get_client_or_default")
+    def test_list_stage_tasks_invalid_arguments(self, mock_get_client):
+        for kwargs in (
+            {"status": "done"},
+            {"sort_by": "duration"},
+            {"offset": -1},
+            {"length": -1},
+        ):
+            with self.subTest(**kwargs):
+                with self.assertRaises(ValueError):
+                    list_stage_tasks("app-1", 5, ctx=self.mock_ctx, **kwargs)
+        mock_get_client.assert_not_called()
+
+    @patch("spark_history_mcp.tools.tools.get_client_or_default")
+    def test_list_stage_tasks_stage_not_found(self, mock_get_client):
+        mock_client = self._stage_tasks_client(mock_get_client)
+        mock_client.list_stage_attempts.return_value = []
+
+        with self.assertRaises(ValueError):
+            list_stage_tasks("app-1", 999, ctx=self.mock_ctx)
+        mock_client.list_stage_tasks.assert_not_called()
+
+    @patch("spark_history_mcp.tools.tools.get_client_or_default")
+    def test_list_stage_tasks_shortens_error_message(self, mock_get_client):
+        message = TASK_ERROR_MESSAGES["fetch_failed"]
+        self._stage_tasks_client(
+            mock_get_client, [Task(taskId=1, errorMessage=message), Task(taskId=2)]
+        )
+
+        short, no_error = list_stage_tasks("app-1", 5, ctx=self.mock_ctx)
+        full, _ = list_stage_tasks(
+            "app-1", 5, full_error_message=True, ctx=self.mock_ctx
+        )
+
+        self.assertEqual(short.error_message, _shorten_error_message(message))
+        self.assertTrue(short.error_message_truncated)
+        self.assertEqual(full.error_message, message)
+        self.assertFalse(full.error_message_truncated)
+        self.assertIsNone(no_error.error_message)
+        self.assertFalse(no_error.error_message_truncated)
+
     # Tests for app_attempt_id on single-application tools
     @patch("spark_history_mcp.tools.tools.get_client_or_default")
     def test_get_stage_forwards_app_attempt_id(self, mock_get_client):
@@ -2108,3 +2354,108 @@ class TestTools(unittest.TestCase):
         mock_client.list_stages.assert_called_once_with(
             app_id="app-1", app_attempt_id="2"
         )
+
+
+TASK_ERROR_MESSAGES = yaml.safe_load(
+    (Path(__file__).parent / "fixtures" / "task_error_messages.yaml").read_text()
+)
+
+
+def _frames(text):
+    return [line for line in text.splitlines() if line.startswith("\tat ")]
+
+
+class TestShortenErrorMessage(unittest.TestCase):
+    def test_keeps_caused_by_and_first_frames(self):
+        message = TASK_ERROR_MESSAGES["corrupt_parquet_caused_by"]
+
+        lines = _shorten_error_message(message).splitlines()
+
+        self.assertEqual(len(lines), 4)
+        self.assertTrue(lines[0].startswith("org.apache.spark.SparkException: "))
+        self.assertTrue(lines[1].startswith("\tat "))
+        self.assertTrue(
+            lines[2].startswith("Caused by: org.apache.hadoop.fs.ChecksumException")
+        )
+        self.assertTrue(lines[3].startswith("\tat "))
+
+    def test_nested_caused_by_chain(self):
+        message = TASK_ERROR_MESSAGES["corrupt_parquet_nested_caused_by"]
+
+        lines = _shorten_error_message(message).splitlines()
+
+        self.assertEqual(len(lines), 6)
+        self.assertTrue(lines[0].startswith("org.apache.spark.SparkException: "))
+        self.assertTrue(
+            lines[2].startswith("Caused by: java.io.IOException: can not read class")
+        )
+        self.assertTrue(
+            lines[4].startswith(
+                "Caused by: shaded.parquet.org.apache.thrift.protocol.TProtocolException"
+            )
+        )
+        self.assertTrue(all(line.startswith("\tat ") for line in lines[1::2]))
+
+    def test_fetch_failed(self):
+        short = _shorten_error_message(TASK_ERROR_MESSAGES["fetch_failed"])
+
+        self.assertIn("MetadataFetchFailedException: Missing an output location", short)
+        self.assertEqual(len(_frames(short)), 1)
+
+    def test_python_traceback_and_long_line(self):
+        message = TASK_ERROR_MESSAGES["python_long_message"]
+
+        short = _shorten_error_message(message)
+
+        self.assertIn('File "/data/error_samples.py", line 43, in check', short)
+        [error_line] = [s for s in short.splitlines() if s.startswith("ValueError:")]
+        self.assertEqual(len(error_line), _ERROR_LINE_LIMIT + len("..."))
+        self.assertEqual(len(_frames(short)), 1)
+
+    def test_messages_without_frames_are_unchanged(self):
+        for name in ("stage_cancelled", "executor_deleted", "executor_oom_killed"):
+            with self.subTest(name=name):
+                message = TASK_ERROR_MESSAGES[name]
+                self.assertIs(_shorten_error_message(message), message)
+
+    def test_tab_indented_lines_that_are_not_frames_stay(self):
+        short = _shorten_error_message(TASK_ERROR_MESSAGES["executor_oom_killed"])
+
+        self.assertIn("\t termination reason: OOMKilled", short)
+
+    def test_suppressed_and_omitted_frames(self):
+        # Hand-written: the kind run produced no Suppressed: block.
+        message = (
+            "java.io.IOException: close failed\n"
+            "\tat a.B.close(B.java:10)\n"
+            "\tat a.B.run(B.java:20)\n"
+            "\tSuppressed: java.lang.IllegalStateException: already closed\n"
+            "\t\tat a.C.check(C.java:5)\n"
+            "\t\tat a.C.close(C.java:6)\n"
+            "\t\t... 1 more\n"
+            "Caused by: java.net.SocketException: Connection reset\n"
+            "\tat a.D.read(D.java:3)\n"
+            "\t... 2 more"
+        )
+
+        self.assertEqual(
+            _shorten_error_message(message),
+            "java.io.IOException: close failed\n"
+            "\tat a.B.close(B.java:10)\n"
+            "\tSuppressed: java.lang.IllegalStateException: already closed\n"
+            "\t\tat a.C.check(C.java:5)\n"
+            "Caused by: java.net.SocketException: Connection reset\n"
+            "\tat a.D.read(D.java:3)",
+        )
+
+    def test_total_limit_keeps_last_caused_by(self):
+        message = "\n".join(
+            [f"line {i}: " + "x" * 90 for i in range(40)]
+            + ["Caused by: java.io.IOException: first", "Caused by: root cause"]
+        )
+
+        short = _shorten_error_message(message)
+
+        self.assertLessEqual(len(short), _ERROR_MESSAGE_LIMIT + len("\n...\n"))
+        self.assertTrue(short.startswith("line 0: "))
+        self.assertTrue(short.endswith("\n...\nCaused by: root cause"))

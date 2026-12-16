@@ -1,7 +1,8 @@
 import heapq
 import logging
+import re
 from datetime import datetime
-from typing import Any, Dict, List, Optional, Union
+from typing import Any, Dict, List, Literal, Optional, Union, get_args
 
 from mcp.server.mcpserver import Context
 from mcp.types import ToolAnnotations
@@ -9,10 +10,18 @@ from mcp.types import ToolAnnotations
 from spark_history_mcp.api_client.models.application import Application
 from spark_history_mcp.api_client.models.environment import Environment
 from spark_history_mcp.api_client.models.executor import Executor
+from spark_history_mcp.api_client.models.input_metrics import InputMetrics
 from spark_history_mcp.api_client.models.job import Job
+from spark_history_mcp.api_client.models.output_metrics import OutputMetrics
 from spark_history_mcp.api_client.models.rdd_storage_info import RDDStorageInfo
+from spark_history_mcp.api_client.models.shuffle_read_metrics import ShuffleReadMetrics
+from spark_history_mcp.api_client.models.shuffle_write_metrics import (
+    ShuffleWriteMetrics,
+)
 from spark_history_mcp.api_client.models.sql_execution import SQLExecution
 from spark_history_mcp.api_client.models.stage_data import StageData
+from spark_history_mcp.api_client.models.task import Task
+from spark_history_mcp.api_client.models.task_metrics import TaskMetrics
 from spark_history_mcp.core.app import tool
 from spark_history_mcp.models.mcp_types import (
     FailedTask,
@@ -28,6 +37,7 @@ from spark_history_mcp.models.mcp_types import (
     StageCompareSide,
     StageComparison,
     StageMetricsAggregation,
+    StageTask,
     StageTaskQuantiles,
 )
 
@@ -711,6 +721,190 @@ def list_stage_task_failures(
         )
         for t in tasks
     ]
+
+
+TaskStatus = Literal["running", "success", "killed", "failed", "unknown"]
+TaskSortBy = Literal["id", "executor-run-time", "executor-run-time-asc"]
+
+_TASK_SORT_BY = {
+    "id": "ID",
+    "executor-run-time": "-runtime",
+    "executor-run-time-asc": "runtime",
+}
+
+
+# Throwable.printStackTrace starts JVM frames with tabs. Python traceback
+# lines start with spaces, so these patterns do not match them.
+_JVM_FRAME = re.compile(r"^\t+at ")
+_JVM_OMITTED_FRAMES = re.compile(r"^\t+\.\.\. \d+ (more|common frames omitted)$")
+_ERROR_LINE_LIMIT = 500
+_ERROR_MESSAGE_LIMIT = 2000
+
+
+def _shorten_error_message(message: str) -> str:
+    """Remove all but the first JVM frame of each exception and limit the length."""
+    lines: List[str] = []
+    previous_was_frame = False
+    for line in message.splitlines():
+        if _JVM_OMITTED_FRAMES.match(line):
+            continue
+        is_frame = bool(_JVM_FRAME.match(line))
+        if not (is_frame and previous_was_frame):
+            if len(line) > _ERROR_LINE_LIMIT:
+                line = line[:_ERROR_LINE_LIMIT] + "..."
+            lines.append(line)
+        previous_was_frame = is_frame
+
+    text = "\n".join(lines)
+    unchanged = text == "\n".join(message.splitlines())
+    if unchanged and len(message) <= _ERROR_MESSAGE_LIMIT:
+        return message
+    if len(text) <= _ERROR_MESSAGE_LIMIT:
+        return text
+    # The last "Caused by:" line usually names the root cause.
+    root_cause = next(
+        (line for line in reversed(lines) if line.startswith("Caused by:")), ""
+    )
+    head = text[: _ERROR_MESSAGE_LIMIT - len(root_cause)]
+    if root_cause and root_cause not in head:
+        return f"{head}\n...\n{root_cause}"
+    return f"{head}\n..."
+
+
+def _stage_task(task: Task, full_error_message: bool = False) -> StageTask:
+    m = task.task_metrics or TaskMetrics()
+    inp = m.input_metrics or InputMetrics()
+    out = m.output_metrics or OutputMetrics()
+    sr = m.shuffle_read_metrics or ShuffleReadMetrics()
+    sw = m.shuffle_write_metrics or ShuffleWriteMetrics()
+    shuffle_read_bytes = None
+    if sr.local_bytes_read is not None or sr.remote_bytes_read is not None:
+        shuffle_read_bytes = (sr.local_bytes_read or 0) + (sr.remote_bytes_read or 0)
+    error_message = task.error_message
+    if error_message and not full_error_message:
+        error_message = _shorten_error_message(error_message)
+    return StageTask(
+        task_id=task.task_id,
+        index=task.index,
+        partition_id=task.partition_id,
+        attempt=task.attempt,
+        status=task.status,
+        speculative=task.speculative,
+        executor_id=task.executor_id,
+        host=task.host,
+        task_locality=task.task_locality,
+        launch_time=task.launch_time,
+        duration=task.duration,
+        scheduler_delay=task.scheduler_delay,
+        getting_result_time=task.getting_result_time,
+        executor_deserialize_time=m.executor_deserialize_time,
+        executor_run_time=m.executor_run_time,
+        executor_cpu_time_ns=m.executor_cpu_time,
+        jvm_gc_time=m.jvm_gc_time,
+        result_serialization_time=m.result_serialization_time,
+        result_size=m.result_size,
+        peak_execution_memory=m.peak_execution_memory,
+        memory_bytes_spilled=m.memory_bytes_spilled,
+        disk_bytes_spilled=m.disk_bytes_spilled,
+        input_bytes=inp.bytes_read,
+        input_records=inp.records_read,
+        output_bytes=out.bytes_written,
+        output_records=out.records_written,
+        shuffle_read_bytes=shuffle_read_bytes,
+        shuffle_remote_bytes_read=sr.remote_bytes_read,
+        shuffle_read_records=sr.records_read,
+        shuffle_fetch_wait_time=sr.fetch_wait_time,
+        shuffle_write_bytes=sw.bytes_written,
+        shuffle_write_records=sw.records_written,
+        shuffle_write_time_ns=sw.write_time,
+        error_message=error_message,
+        error_message_truncated=error_message != task.error_message,
+    )
+
+
+@tool(annotations=ToolAnnotations(readOnlyHint=True))
+def list_stage_tasks(
+    app_id: str,
+    stage_id: int,
+    server: Optional[str] = None,
+    stage_attempt_id: Optional[int] = None,
+    app_attempt_id: Optional[str] = None,
+    status: Optional[TaskStatus] = None,
+    sort_by: Optional[TaskSortBy] = None,
+    offset: int = 0,
+    length: int = 20,
+    full_error_message: bool = False,
+    *,
+    ctx: Context,
+) -> list[StageTask]:
+    """
+    Get one page of the tasks of a stage, with all the metrics of each task.
+
+    Use this after list_stages, get_stage, or get_job_bottlenecks shows a slow
+    or skewed stage. Compare the fields of each returned task, such as duration,
+    shuffle_read_bytes, jvm_gc_time, disk_bytes_spilled, and executor_id, to see
+    if one task has several problems. For the ten slowest tasks, use
+    sort_by="executor-run-time", length=10.
+
+    duration is the full task time. executor_run_time excludes scheduler delay,
+    deserialization, result serialization, and result fetch. Sorting uses
+    executor_run_time.
+
+    The status filter and sort apply before offset and length. If a page has
+    length tasks, there can be more: call again with offset increased by
+    length. Each retry of a task is a separate entry.
+
+    Error messages are shortened. If error_message_truncated is true, call
+    again with full_error_message=True to get the full text. Full messages can
+    be several KB per task, so use a small length, for example 1 to 5.
+
+    Args:
+        app_id: The Spark application ID.
+        stage_id: The stage ID.
+        server: Server name; uses the default server if omitted.
+        stage_attempt_id: Stage attempt; defaults to the latest attempt.
+        app_attempt_id: YARN application attempt ID; defaults to the latest.
+        status: Task status filter.
+        sort_by: "id" (default), "executor-run-time" (longest first), or
+            "executor-run-time-asc".
+        offset: Number of tasks to skip (default: 0).
+        length: Maximum number of tasks to return (default: 20).
+        full_error_message: Return error messages as Spark recorded them.
+
+    Returns:
+        A list of StageTask objects. Times are in milliseconds, except fields
+        that end in _ns (nanoseconds).
+    """
+    for name, value, allowed in (
+        ("status", status, get_args(TaskStatus)),
+        ("sort_by", sort_by, get_args(TaskSortBy)),
+    ):
+        if value is not None and value not in allowed:
+            valid = ", ".join(repr(v) for v in allowed)
+            raise ValueError(f"invalid {name} {value!r}; expected one of {valid}")
+    if offset < 0:
+        raise ValueError("offset must be non-negative")
+    if length < 0:
+        raise ValueError("length must be non-negative")
+
+    client = get_client_or_default(ctx, server, app_id)
+
+    if stage_attempt_id is None:
+        stage_attempt_id = _resolve_latest_stage_attempt_id(
+            client, app_id, stage_id, app_attempt_id
+        )
+
+    tasks = client.list_stage_tasks(
+        app_id=app_id,
+        stage_id=stage_id,
+        attempt_id=stage_attempt_id,
+        status=status,
+        sort_by=_TASK_SORT_BY[sort_by or "id"],
+        offset=offset,
+        length=length,
+        app_attempt_id=app_attempt_id,
+    )
+    return [_stage_task(t, full_error_message) for t in tasks]
 
 
 # Environment sections that can be requested individually via ``section``.

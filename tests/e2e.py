@@ -27,6 +27,7 @@ from spark_history_mcp.models.mcp_types import (
     SqlExecutionDetail,
     SqlExecutionSummary,
     StageComparison,
+    StageTask,
 )
 
 mcp_endpoint = "http://localhost:18888/mcp/"
@@ -1131,6 +1132,130 @@ async def test_list_stage_task_failures_not_found():
             "Error executing tool list_stage_task_failures: (404)\n"
         ), text
         assert "HTTP response headers" not in text, text
+
+
+# ---------------------------------------------------------------------------
+# list_stage_tasks tool
+# ---------------------------------------------------------------------------
+# Stage 43 of app1: tasks 47, 48, 46, longest executor run time first.
+# Stage 5 of app1: FAILED tasks 13-19 and KILLED task 20.
+
+
+@pytest.mark.asyncio
+async def test_list_stage_tasks_sort_modes():
+    async with McpClient() as client:
+        orders = {}
+        for sort_by in ("id", "executor-run-time", "executor-run-time-asc"):
+            result = await client.call_tool(
+                "list_stage_tasks",
+                {"app_id": app1_id, "stage_id": app1_stage_id, "sort_by": sort_by},
+            )
+            assert not result.is_error, result.content[0].text
+            orders[sort_by] = [t.task_id for t in _parse_list(result, StageTask)]
+        assert orders == {
+            "id": [46, 47, 48],
+            "executor-run-time": [47, 48, 46],
+            "executor-run-time-asc": [46, 48, 47],
+        }
+
+
+@pytest.mark.asyncio
+async def test_list_stage_tasks_metrics():
+    async with McpClient() as client:
+        result = await client.call_tool(
+            "list_stage_tasks",
+            {
+                "app_id": app1_id,
+                "stage_id": app1_stage_id,
+                "sort_by": "executor-run-time",
+                "length": 1,
+            },
+        )
+        assert not result.is_error, result.content[0].text
+        [task] = _parse_list(result, StageTask)
+        assert task.task_id == 47
+        assert task.status == "SUCCESS"
+        assert task.executor_id == "driver"
+        assert task.duration == 1063
+        assert task.executor_run_time == 1042
+        assert task.scheduler_delay == 4
+        assert task.jvm_gc_time == 42
+        assert task.disk_bytes_spilled == 17588552
+        assert task.shuffle_read_bytes == 15377783
+        assert task.output_records == 507705
+
+
+@pytest.mark.asyncio
+async def test_list_stage_tasks_pagination():
+    async with McpClient() as client:
+        result = await client.call_tool(
+            "list_stage_tasks",
+            {"app_id": app1_id, "stage_id": app1_stage_id, "offset": 1, "length": 1},
+        )
+        assert not result.is_error, result.content[0].text
+        assert [t.task_id for t in _parse_list(result, StageTask)] == [47]
+
+
+@pytest.mark.asyncio
+async def test_list_stage_tasks_status_filter():
+    async with McpClient() as client:
+        result = await client.call_tool(
+            "list_stage_tasks",
+            {"app_id": app1_id, "stage_id": failed_stage_id, "status": "killed"},
+        )
+        assert not result.is_error, result.content[0].text
+        tasks = _parse_list(result, StageTask)
+        assert [(t.task_id, t.status) for t in tasks] == [(20, "KILLED")]
+
+
+@pytest.mark.asyncio
+async def test_list_stage_tasks_error_messages():
+    async with McpClient() as client:
+        args = {"app_id": app1_id, "stage_id": failed_stage_id, "status": "failed"}
+        result = await client.call_tool("list_stage_tasks", args)
+        full_result = await client.call_tool(
+            "list_stage_tasks", {**args, "full_error_message": True}
+        )
+        assert not result.is_error, result.content[0].text
+        assert not full_result.is_error, full_result.content[0].text
+        short = _parse_list(result, StageTask)
+        full = _parse_list(full_result, StageTask)
+        assert [t.task_id for t in short] == [t.task_id for t in full]
+        for s, f in zip(short, full, strict=True):
+            assert s.error_message_truncated
+            assert "Exception: deliberate permanent failure" in s.error_message
+            assert s.error_message.count("\tat ") == 1
+            assert not f.error_message_truncated
+            assert len(f.error_message) > len(s.error_message)
+            assert f.error_message.count("\tat ") > 1
+
+
+@pytest.mark.asyncio
+async def test_list_stage_tasks_invalid_sort_by():
+    async with McpClient() as client:
+        result = await client.call_tool(
+            "list_stage_tasks",
+            {"app_id": app1_id, "stage_id": app1_stage_id, "sort_by": "duration"},
+        )
+        assert result.is_error
+        assert "'executor-run-time'" in result.content[0].text
+
+
+@pytest.mark.asyncio
+async def test_list_stage_tasks_with_app_attempt_id():
+    async with McpClient() as client:
+        result = await client.call_tool(
+            "list_stage_tasks",
+            {
+                "app_id": yarn_app_id,
+                "stage_id": yarn_failed_stage_id,
+                "app_attempt_id": "1",
+                "status": "failed",
+            },
+        )
+        assert not result.is_error, result.content[0].text
+        tasks = _parse_list(result, StageTask)
+        assert [t.task_id for t in tasks] == [13, 14, 15, 16, 17, 18, 19, 20]
 
 
 # ---------------------------------------------------------------------------
