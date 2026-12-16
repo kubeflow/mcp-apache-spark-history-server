@@ -4,7 +4,11 @@ from unittest.mock import MagicMock, patch
 
 from spark_history_mcp.api_client.models.stage_data import StageData
 from spark_history_mcp.api_client.models.task_metrics_summary import TaskMetricsSummary
-from spark_history_mcp.tools.tools import _skewed_metrics, get_job_bottlenecks
+from spark_history_mcp.tools.tools import (
+    _parse_spark_bytes,
+    _skewed_metrics,
+    get_job_bottlenecks,
+)
 
 MB = 1024 * 1024
 
@@ -106,11 +110,14 @@ class TestGetJobBottlenecksSkew(unittest.TestCase):
     def test_reports_skewed_stage_and_recommendation(self):
         self.client.list_stages.return_value = [_stage(1, 1300), _stage(2, 90)]
         summaries = {
-            1: _summary(duration_ms=[10_000, 12_000, 1_200_000]),
+            1: _summary(
+                duration_ms=[10_000, 12_000, 1_200_000],
+                shuffle_read=[20 * MB, 25 * MB, 4096 * MB],
+            ),
             2: _summary(duration_ms=[4_000, 5_000, 6_000]),
         }
-        self.client.get_stage_task_summary.side_effect = (
-            lambda app_id, stage_id, attempt_id, quantiles: summaries[stage_id]
+        self.client.get_stage_task_summary.side_effect = lambda stage_id, **_: (
+            summaries[stage_id]
         )
 
         result = get_job_bottlenecks("app-1", ctx=self.ctx)
@@ -118,13 +125,116 @@ class TestGetJobBottlenecksSkew(unittest.TestCase):
         skewed = result["performance_bottlenecks"]["skewed_stages"]
         self.assertEqual([s["stage_id"] for s in skewed], [1])
         self.assertEqual(skewed[0]["task_count"], 200)
-        self.assertEqual(skewed[0]["skewed_metrics"][0]["metric"], "duration_seconds")
+        self.assertEqual(
+            [m["metric"] for m in skewed[0]["skewed_metrics"]],
+            ["duration_seconds", "shuffle_read_mb"],
+        )
+        self.assertEqual(result["performance_bottlenecks"]["straggler_stages"], [])
         skew_recs = [r for r in result["recommendations"] if r["type"] == "skew"]
         self.assertEqual(len(skew_recs), 1)
         self.assertIn("(1)", skew_recs[0]["issue"])
         self.client.get_stage_task_summary.assert_any_call(
-            app_id="app-1", stage_id=1, attempt_id=0, quantiles="0.5,0.75,1.0"
+            app_id="app-1",
+            stage_id=1,
+            attempt_id=0,
+            quantiles="0.5,0.75,1.0",
+            app_attempt_id=None,
         )
+
+    def test_a_long_task_without_more_data_is_a_straggler_not_skew(self):
+        """Duration alone can come from CPU contention, a slow node or GC."""
+        self.client.list_stages.return_value = [_stage(1, 1300)]
+        self.client.get_stage_task_summary.return_value = _summary(
+            duration_ms=[10_000, 12_000, 1_200_000],
+            shuffle_read=[500 * MB, 510 * MB, 520 * MB],
+        )
+
+        result = get_job_bottlenecks("app-1", ctx=self.ctx)
+
+        bottlenecks = result["performance_bottlenecks"]
+        self.assertEqual(bottlenecks["skewed_stages"], [])
+        self.assertEqual([s["stage_id"] for s in bottlenecks["straggler_stages"]], [1])
+        types = [r["type"] for r in result["recommendations"]]
+        self.assertIn("straggler", types)
+        self.assertNotIn("skew", types)
+
+    def test_thresholds_come_from_the_application_config(self):
+        self.client.list_stages.return_value = [_stage(1, 1300)]
+        # 3x the median and 100 MB: skewed only under the app's own settings.
+        self.client.get_stage_task_summary.return_value = _summary(
+            shuffle_read=[30 * MB, 35 * MB, 100 * MB]
+        )
+        self._configure(
+            [
+                ["spark.sql.adaptive.skewJoin.skewedPartitionFactor", "2"],
+                ["spark.sql.adaptive.skewJoin.skewedPartitionThresholdInBytes", "64MB"],
+            ]
+        )
+
+        result = get_job_bottlenecks("app-1", ctx=self.ctx)
+
+        bottlenecks = result["performance_bottlenecks"]
+        self.assertEqual([s["stage_id"] for s in bottlenecks["skewed_stages"]], [1])
+        thresholds = bottlenecks["skew_thresholds"]
+        self.assertEqual(thresholds["factor"], 2.0)
+        self.assertEqual(thresholds["min_task_mb"], 64.0)
+        self.assertEqual(
+            thresholds["factor_source"],
+            "spark.sql.adaptive.skewJoin.skewedPartitionFactor",
+        )
+
+    def test_spark_defaults_apply_when_the_app_sets_nothing(self):
+        self.client.list_stages.return_value = [_stage(1, 1300)]
+        self.client.get_stage_task_summary.return_value = _summary(
+            shuffle_read=[30 * MB, 35 * MB, 100 * MB]
+        )
+        self._configure([])
+
+        result = get_job_bottlenecks("app-1", ctx=self.ctx)
+
+        bottlenecks = result["performance_bottlenecks"]
+        self.assertEqual(bottlenecks["skewed_stages"], [])
+        self.assertEqual(bottlenecks["skew_thresholds"]["factor"], 5.0)
+        self.assertEqual(bottlenecks["skew_thresholds"]["min_task_mb"], 256.0)
+        self.assertEqual(
+            bottlenecks["skew_thresholds"]["factor_source"], "spark default"
+        )
+
+    def test_an_explicit_skew_factor_overrides_the_app_config(self):
+        self.client.list_stages.return_value = [_stage(1, 1300)]
+        self.client.get_stage_task_summary.return_value = _summary(
+            shuffle_read=[30 * MB, 35 * MB, 100 * MB]
+        )
+        self._configure(
+            [
+                ["spark.sql.adaptive.skewJoin.skewedPartitionFactor", "2"],
+                ["spark.sql.adaptive.skewJoin.skewedPartitionThresholdInBytes", "64m"],
+            ]
+        )
+
+        result = get_job_bottlenecks("app-1", skew_factor=10, ctx=self.ctx)
+
+        bottlenecks = result["performance_bottlenecks"]
+        self.assertEqual(bottlenecks["skewed_stages"], [])
+        self.assertEqual(bottlenecks["skew_thresholds"]["factor_source"], "argument")
+
+    def test_an_unreadable_environment_falls_back_to_defaults(self):
+        self.client.list_stages.return_value = [_stage(1, 1300)]
+        self.client.get_stage_task_summary.return_value = _summary(
+            shuffle_read=[20 * MB, 25 * MB, 4096 * MB]
+        )
+        self.client.get_environment.side_effect = RuntimeError("404")
+
+        result = get_job_bottlenecks("app-1", ctx=self.ctx)
+
+        bottlenecks = result["performance_bottlenecks"]
+        self.assertEqual([s["stage_id"] for s in bottlenecks["skewed_stages"]], [1])
+        self.assertEqual(bottlenecks["skew_thresholds"]["factor"], 5.0)
+
+    def _configure(self, properties):
+        environment = MagicMock()
+        environment.spark_properties = properties
+        self.client.get_environment.return_value = environment
 
     def test_only_the_slowest_stages_are_checked(self):
         self.client.list_stages.return_value = [_stage(i, 100 + i) for i in range(10)]
@@ -152,10 +262,10 @@ class TestGetJobBottlenecksSkew(unittest.TestCase):
     def test_unreadable_task_summary_is_skipped(self):
         self.client.list_stages.return_value = [_stage(1, 1300), _stage(2, 900)]
 
-        def summary(app_id, stage_id, attempt_id, quantiles):
+        def summary(stage_id, **_):
             if stage_id == 1:
                 raise RuntimeError("404")
-            return _summary(duration_ms=[10_000, 12_000, 900_000])
+            return _summary(shuffle_read=[20 * MB, 25 * MB, 4096 * MB])
 
         self.client.get_stage_task_summary.side_effect = summary
 
@@ -178,6 +288,27 @@ class TestGetJobBottlenecksSkew(unittest.TestCase):
     def test_skew_factor_must_be_greater_than_one(self):
         with self.assertRaises(ValueError):
             get_job_bottlenecks("app-1", skew_factor=1, ctx=self.ctx)
+
+    def test_no_eligible_stage_reads_no_environment(self):
+        self.client.list_stages.return_value = [_stage(1, 600, tasks=3)]
+
+        result = get_job_bottlenecks("app-1", ctx=self.ctx)
+
+        self.assertIsNone(result["performance_bottlenecks"]["skew_thresholds"])
+        self.client.get_environment.assert_not_called()
+
+
+class TestParseSparkBytes(unittest.TestCase):
+    def test_spark_size_strings(self):
+        self.assertEqual(_parse_spark_bytes("256MB"), 256 * MB)
+        self.assertEqual(_parse_spark_bytes("64m"), 64 * MB)
+        self.assertEqual(_parse_spark_bytes("1g"), 1024 * MB)
+        self.assertEqual(_parse_spark_bytes("268435456"), 256 * MB)
+        self.assertEqual(_parse_spark_bytes(" 512k "), 512 * 1024)
+
+    def test_unparseable_sizes(self):
+        for value in (None, "", "1.5g", "lots", "10 parsecs"):
+            self.assertIsNone(_parse_spark_bytes(value))
 
 
 if __name__ == "__main__":
