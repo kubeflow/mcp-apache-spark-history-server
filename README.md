@@ -5,7 +5,7 @@
 [![MCP](https://img.shields.io/badge/MCP-Compatible-green.svg)](https://modelcontextprotocol.io/)
 [![License](https://img.shields.io/badge/License-Apache%202.0-blue.svg)](https://opensource.org/licenses/Apache-2.0)
 [![Kubeflow](https://img.shields.io/badge/Kubeflow-Official-orange.svg)](https://github.com/kubeflow)
-[![Slack](https://img.shields.io/badge/Slack-CNCF%20%23mcp--apache--spark--history--server-purple.svg)](https://cloud-native.slack.com/archives/C09FRRM6QM7)
+[![Slack](https://img.shields.io/badge/Slack-CNCF%20%23kubeflow--spark--on--kubernetes-purple.svg)](https://cloud-native.slack.com/archives/C074588U7EG)
 
 Connect AI agents and engineers to Apache Spark History Server for job analysis, performance comparison, and failure investigation. [Watch the demo video →](https://www.youtube.com/watch?v=e3P_2_RiUHw)
 
@@ -179,10 +179,10 @@ kubectl port-forward svc/spark-history-mcp 18888:18888
 
 ## Development & Community
 
-- **Development & Contributing:** [CONTRIBUTING.md](CONTRIBUTING.md)
-- **Testing & Local Inspector:** [TESTING.md](TESTING.md)
-- **Troubleshooting:** [TROUBLESHOOTING.md](TROUBLESHOOTING.md)
-- **Adopters:** [ADOPTERS.md](ADOPTERS.md)
+- **Slack:** [#kubeflow-spark-on-kubernetes](https://cloud-native.slack.com/archives/C074588U7EG) and [#kubeflow-wg-agents](https://app.slack.com/client/T08PSQ7BQ/C0BQQRSPK6Z) on [CNCF Slack](https://www.kubeflow.org/docs/about/community/#kubeflow-slack-channels)
+- **Community Calls:** [Kubeflow Spark Operator Meeting Notes](https://bit.ly/3VGzP4n) · [Kubeflow WG Agents Meeting Notes](https://bit.ly/kubeflow-wg-agents-meet-notes)
+- **Mailing List:** [kubeflow-discuss](https://groups.google.com/forum/#!forum/kubeflow-discuss)
+- **Docs:** [Contributing](CONTRIBUTING.md) · [Testing & Local Inspector](TESTING.md) · [Troubleshooting](TROUBLESHOOTING.md) · [Support](SUPPORT.md) · [Security](SECURITY.md) · [Adopters](ADOPTERS.md)
 
 ## License
 

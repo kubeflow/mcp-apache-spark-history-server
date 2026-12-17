@@ -7,4 +7,4 @@ issues before filing new issues to avoid duplicates.  For new issues, file your 
 feature request as a new Issue.
 
 For help and questions about using this project, join the CNCF Slack channel
-[#mcp-apache-spark-history-server](https://cloud-native.slack.com/archives/C09FRRM6QM7).
+[#kubeflow-spark-on-kubernetes](https://cloud-native.slack.com/archives/C074588U7EG).

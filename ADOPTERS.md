@@ -42,4 +42,4 @@ Open a PR and add your organization or name to the appropriate table below. Plea
 If you have questions about adding yourself or want to share your story in more detail, feel free to:
 
 - Open a [GitHub Issue](https://github.com/kubeflow/mcp-apache-spark-history-server/issues)
-- Join the conversation on [CNCF Slack #mcp-apache-spark-history-server](https://cloud-native.slack.com/archives/C074588U7EG)
+- Join the conversation on [CNCF Slack #kubeflow-spark-on-kubernetes](https://cloud-native.slack.com/archives/C074588U7EG)
