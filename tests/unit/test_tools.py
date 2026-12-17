@@ -1967,8 +1967,35 @@ class TestTools(unittest.TestCase):
             stage_id=5,
             attempt_id=1,
             status="failed",
+            offset=0,
+            length=5,
             app_attempt_id=None,
         )
+
+    @patch("spark_history_mcp.tools.tools.get_client_or_default")
+    def test_list_stage_task_failures_pagination(self, mock_get_client):
+        """offset and length are passed to the History Server"""
+        mock_client = MagicMock()
+        mock_client.list_stage_tasks.return_value = []
+        mock_get_client.return_value = mock_client
+
+        list_stage_task_failures(
+            "app-1", 5, stage_attempt_id=0, offset=10, length=20, ctx=self.mock_ctx
+        )
+
+        kwargs = mock_client.list_stage_tasks.call_args.kwargs
+        self.assertEqual(kwargs["offset"], 10)
+        self.assertEqual(kwargs["length"], 20)
+
+    @patch("spark_history_mcp.tools.tools.get_client_or_default")
+    def test_list_stage_task_failures_invalid_pagination(self, mock_get_client):
+        mock_client = MagicMock()
+        mock_get_client.return_value = mock_client
+
+        for kwargs in ({"offset": -1}, {"length": -1}):
+            with self.subTest(kwargs), self.assertRaises(ValueError):
+                list_stage_task_failures("app-1", 5, ctx=self.mock_ctx, **kwargs)
+        mock_client.list_stage_tasks.assert_not_called()
 
     @patch("spark_history_mcp.tools.tools.get_client_or_default")
     def test_list_stage_task_failures_not_found(self, mock_get_client):
@@ -2055,6 +2082,8 @@ class TestTools(unittest.TestCase):
             stage_id=5,
             attempt_id=0,
             status="failed",
+            offset=0,
+            length=5,
             app_attempt_id="1",
         )
 
