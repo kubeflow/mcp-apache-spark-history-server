@@ -1088,7 +1088,7 @@ async def test_list_stage_task_failures():
     async with McpClient() as client:
         result = await client.call_tool(
             "list_stage_task_failures",
-            {"app_id": app1_id, "stage_id": failed_stage_id},
+            {"app_id": app1_id, "stage_id": failed_stage_id, "length": 20},
         )
         assert not result.is_error
         tasks = _parse_list(result, FailedTask)
@@ -1102,6 +1102,22 @@ async def test_list_stage_task_failures():
             )
         # Task IDs match the failed tasks recorded in the corpus.
         assert sorted(t.task_id for t in tasks) == [13, 14, 15, 16, 17, 18, 19]
+
+
+@pytest.mark.asyncio
+async def test_list_stage_task_failures_pagination():
+    async with McpClient() as client:
+        pages = []
+        # The first call uses the default length of 5.
+        for page_args in ({}, {"offset": 5}):
+            result = await client.call_tool(
+                "list_stage_task_failures",
+                {"app_id": app1_id, "stage_id": failed_stage_id, **page_args},
+            )
+            assert not result.is_error
+            pages.append([t.task_id for t in _parse_list(result, FailedTask)])
+        assert [len(p) for p in pages] == [5, 2]
+        assert sorted(pages[0] + pages[1]) == [13, 14, 15, 16, 17, 18, 19]
 
 
 @pytest.mark.asyncio
@@ -1188,6 +1204,7 @@ async def test_list_stage_task_failures_with_app_attempt_id():
                 "app_id": yarn_app_id,
                 "stage_id": yarn_failed_stage_id,
                 "app_attempt_id": "1",
+                "length": 20,
             },
         )
         assert not result.is_error, result.content[0].text

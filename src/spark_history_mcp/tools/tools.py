@@ -626,10 +626,6 @@ def get_stage(
     return stage_data
 
 
-# Tasks requested per call when listing a stage's failed tasks.
-_TASK_PAGE_SIZE = 1000
-
-
 def _resolve_latest_stage_attempt_id(
     client, app_id: str, stage_id: int, app_attempt_id: Optional[str] = None
 ) -> int:
@@ -656,6 +652,8 @@ def list_stage_task_failures(
     server: Optional[str] = None,
     stage_attempt_id: Optional[int] = None,
     app_attempt_id: Optional[str] = None,
+    offset: int = 0,
+    length: int = 5,
     *,
     ctx: Context,
 ) -> list:
@@ -673,6 +671,10 @@ def list_stage_task_failures(
     The full, untruncated ``error_message`` is preserved so the complete stack
     trace is available.
 
+    Stack traces can be long, so only the first 5 failed tasks are returned by
+    default. Use ``offset`` and ``length`` to read more; the stage's
+    ``num_failed_tasks`` (from ``get_stage``) tells you how many there are.
+
     Args:
         app_id: The Spark application ID.
         stage_id: The stage ID to inspect.
@@ -680,38 +682,39 @@ def list_stage_task_failures(
         stage_attempt_id: Specific stage attempt to inspect; defaults to the
             latest attempt.
         app_attempt_id: YARN application attempt ID; uses the latest if omitted.
+        offset: Number of failed tasks to skip from the start (default: 0)
+        length: Maximum number of failed tasks to return (default: 5)
 
     Returns:
-        A list of ``FailedTask`` objects, one per failed task, each with
+        A list of ``FailedTask`` objects, one per returned task, each with
         ``task_id``, ``attempt``, ``executor_id``, ``host``, ``status``, and the
-        full ``error_message``. Empty if the stage attempt has no failed tasks.
+        full ``error_message``. Empty if the stage attempt has no failed tasks
+        or ``offset`` is past the last one.
 
     Raises:
         ValueError: If the stage does not exist (e.g. it was skipped by AQE).
     """
     client = get_client_or_default(ctx, server, app_id)
 
+    if offset < 0:
+        raise ValueError("offset must be non-negative")
+    if length < 0:
+        raise ValueError("length must be non-negative")
+
     if stage_attempt_id is None:
         stage_attempt_id = _resolve_latest_stage_attempt_id(
             client, app_id, stage_id, app_attempt_id
         )
 
-    # The History Server returns 20 tasks per call unless asked for more, so
-    # read page by page until a short page to get every failed task.
-    tasks: list = []
-    while True:
-        page = client.list_stage_tasks(
-            app_id=app_id,
-            stage_id=stage_id,
-            attempt_id=stage_attempt_id,
-            status="failed",
-            offset=len(tasks),
-            length=_TASK_PAGE_SIZE,
-            app_attempt_id=app_attempt_id,
-        )
-        tasks.extend(page)
-        if len(page) < _TASK_PAGE_SIZE:
-            break
+    tasks = client.list_stage_tasks(
+        app_id=app_id,
+        stage_id=stage_id,
+        attempt_id=stage_attempt_id,
+        status="failed",
+        offset=offset,
+        length=length,
+        app_attempt_id=app_attempt_id,
+    )
 
     return [
         FailedTask(
