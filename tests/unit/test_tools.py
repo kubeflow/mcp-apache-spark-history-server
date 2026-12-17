@@ -16,13 +16,18 @@ from spark_history_mcp.api_client.models.thread_stack_trace import ThreadStackTr
 from spark_history_mcp.tools.tools import (
     _build_stage_task_quantiles,
     _calculate_executor_metrics,
+    _filter_environment_keys,
     _filter_environment_section,
     _filter_threads,
+    compare_job_performance,
     compare_sql_executions,
     compare_stages,
     get_client_or_default,
     get_environment,
+    get_executor_summary,
     get_executor_thread_dump,
+    get_job_bottlenecks,
+    get_resource_usage_timeline,
     get_sql_execution,
     get_stage,
     list_applications,
@@ -262,6 +267,7 @@ class TestTools(unittest.TestCase):
             attempt_id=0,
             details=False,
             with_summaries=False,
+            app_attempt_id=None,
         )
 
     @patch("spark_history_mcp.tools.tools.get_client_or_default")
@@ -283,6 +289,7 @@ class TestTools(unittest.TestCase):
             stage_id=1,
             details=False,
             with_summaries=False,
+            app_attempt_id=None,
         )
 
     @patch("spark_history_mcp.tools.tools.get_client_or_default")
@@ -311,6 +318,7 @@ class TestTools(unittest.TestCase):
             stage_id=1,
             details=False,
             with_summaries=False,
+            app_attempt_id=None,
         )
 
     @patch("spark_history_mcp.tools.tools.get_client_or_default")
@@ -342,12 +350,14 @@ class TestTools(unittest.TestCase):
             attempt_id=0,
             details=False,
             with_summaries=True,
+            app_attempt_id=None,
         )
 
         mock_client.get_stage_task_summary.assert_called_once_with(
             app_id="app-123",
             stage_id=1,
             attempt_id=0,
+            app_attempt_id=None,
         )
 
     @patch("spark_history_mcp.tools.tools.get_client_or_default")
@@ -768,6 +778,7 @@ class TestTools(unittest.TestCase):
             app_id="app-123",
             stage_id=1,
             attempt_id=0,
+            app_attempt_id=None,
             quantiles="0.25,0.5,0.75",
         )
 
@@ -1220,6 +1231,48 @@ class TestTools(unittest.TestCase):
         self.assertIsNotNone(result.stages)
         self.assertEqual({s.stage_id for s in result.stages}, {10, 11})
 
+    def _perf_client(self, job_seconds):
+        """Build a client whose jobs each ran for the given number of seconds."""
+        client = MagicMock()
+        client.list_all_executors.return_value = []
+        client.list_jobs.return_value = [
+            self._job(
+                job_id=i,
+                sub="2025-08-05T00:00:00.000GMT",
+                comp=f"2025-08-05T00:00:{s:06.3f}GMT",
+            )
+            for i, s in enumerate(job_seconds)
+        ]
+        return client
+
+    @patch("spark_history_mcp.tools.tools.get_client_or_default")
+    def test_compare_job_performance_sub_second_duration_ratios(self, mock_get_client):
+        """Duration ratios use the real values when app1's jobs take under a second"""
+        mock_get_client.side_effect = [
+            self._perf_client([0.2, 0.2]),
+            self._perf_client([0.8, 0.8]),
+        ]
+
+        result = compare_job_performance("app-1", "app-2", ctx=self.mock_ctx)
+
+        ratios = result["job_performance"]["comparison"]
+        self.assertAlmostEqual(ratios["avg_duration_ratio"], 4.0)
+        self.assertAlmostEqual(ratios["total_duration_ratio"], 4.0)
+
+    @patch("spark_history_mcp.tools.tools.get_client_or_default")
+    def test_compare_job_performance_same_durations_ratio_is_one(self, mock_get_client):
+        """Two apps with the same job durations have duration ratios of 1"""
+        mock_get_client.side_effect = [
+            self._perf_client([0.5, 0.3]),
+            self._perf_client([0.5, 0.3]),
+        ]
+
+        result = compare_job_performance("app-1", "app-2", ctx=self.mock_ctx)
+
+        ratios = result["job_performance"]["comparison"]
+        self.assertAlmostEqual(ratios["avg_duration_ratio"], 1.0)
+        self.assertAlmostEqual(ratios["total_duration_ratio"], 1.0)
+
     # Tests for compare_sql_executions tool
     @patch("spark_history_mcp.tools.tools.get_client_or_default")
     def test_compare_sql_executions(self, mock_get_client):
@@ -1601,6 +1654,78 @@ class TestTools(unittest.TestCase):
         with self.assertRaises(ValueError):
             get_environment("spark-app-123", section="bogus", ctx=self.mock_ctx)
 
+    def test_filter_environment_keys_matches_names_case_insensitively(self):
+        """key_filter keeps entries whose name contains the text, ignoring case."""
+        env = Environment.from_dict(
+            {
+                "runtime": {"javaVersion": "17"},
+                "sparkProperties": [
+                    ["spark.sql.adaptive.enabled", "true"],
+                    ["spark.sql.adaptive.skewJoin.enabled", "true"],
+                    ["spark.executor.memory", "4g"],
+                ],
+                "systemProperties": [
+                    ["SPARK_SQL_ADAPTIVE_NOTE", "x"],
+                    ["os.name", "Linux"],
+                ],
+                "hadoopProperties": [["fs.defaultFS", "file:///"]],
+                "classpathEntries": [["/opt/spark/jars/x.jar", "System Classpath"]],
+            }
+        )
+        filtered = _filter_environment_keys(env, "  SQL.Adaptive ")
+        self.assertEqual(
+            [p[0] for p in filtered.spark_properties],
+            ["spark.sql.adaptive.enabled", "spark.sql.adaptive.skewJoin.enabled"],
+        )
+        self.assertEqual(filtered.system_properties, [])
+        self.assertEqual(filtered.hadoop_properties, [])
+        self.assertEqual(filtered.classpath_entries, [])
+        self.assertEqual(filtered.runtime.java_version, "17")
+        # The original is not modified.
+        self.assertEqual(len(env.spark_properties), 3)
+
+    def test_filter_environment_keys_matches_values_only_by_name(self):
+        """A match on the value alone does not keep an entry."""
+        filtered = _filter_environment_keys(self._environment(), "demo")
+        self.assertEqual(filtered.spark_properties, [])
+
+    def test_filter_environment_keys_rejects_empty_filter(self):
+        with self.assertRaises(ValueError):
+            _filter_environment_keys(self._environment(), "  ")
+
+    @patch("spark_history_mcp.tools.tools.get_client_or_default")
+    def test_get_environment_with_section_and_key_filter(self, mock_get_client):
+        """section and key_filter combine: one section, only matching names."""
+        mock_client = MagicMock()
+        mock_client.get_environment.return_value = Environment.from_dict(
+            {
+                "sparkProperties": [
+                    ["spark.executor.memory", "4g"],
+                    ["spark.app.name", "demo"],
+                ],
+                "systemProperties": [["java.vm.memory", "x"]],
+            }
+        )
+        mock_get_client.return_value = mock_client
+
+        env = get_environment(
+            "spark-app-123",
+            section="spark_properties",
+            key_filter="memory",
+            ctx=self.mock_ctx,
+        )
+        self.assertEqual(env.spark_properties, [["spark.executor.memory", "4g"]])
+        self.assertIsNone(env.system_properties)
+
+    @patch("spark_history_mcp.tools.tools.get_client_or_default")
+    def test_get_environment_without_key_filter_is_unchanged(self, mock_get_client):
+        mock_client = MagicMock()
+        mock_client.get_environment.return_value = self._environment()
+        mock_get_client.return_value = mock_client
+
+        env = get_environment("spark-app-123", ctx=self.mock_ctx)
+        self.assertEqual(env, self._environment())
+
     # Tests for compare_stages
     def test_build_stage_task_quantiles_maps_nested_metrics(self):
         """Nested input/output/shuffle metrics are flattened into the model."""
@@ -1881,3 +2006,133 @@ class TestTools(unittest.TestCase):
 
         with self.assertRaises(ValueError):
             list_stage_task_failures("app-1", 999, ctx=self.mock_ctx)
+
+    # Tests for app_attempt_id on single-application tools
+    @patch("spark_history_mcp.tools.tools.get_client_or_default")
+    def test_get_stage_forwards_app_attempt_id(self, mock_get_client):
+        mock_client = MagicMock()
+        mock_stage = MagicMock(spec=StageData)
+        mock_stage.attempt_id = 0
+        mock_stage.task_metrics_distributions = None
+        mock_client.list_stage_attempts.return_value = [mock_stage]
+        mock_get_client.return_value = mock_client
+
+        get_stage(
+            "app-1",
+            stage_id=5,
+            with_summaries=True,
+            app_attempt_id="2",
+            ctx=self.mock_ctx,
+        )
+
+        mock_client.list_stage_attempts.assert_called_once_with(
+            app_id="app-1",
+            stage_id=5,
+            details=False,
+            with_summaries=True,
+            app_attempt_id="2",
+        )
+        mock_client.get_stage_task_summary.assert_called_once_with(
+            app_id="app-1", stage_id=5, attempt_id=0, app_attempt_id="2"
+        )
+
+    @patch("spark_history_mcp.tools.tools.get_client_or_default")
+    def test_get_stage_with_attempt_id_forwards_app_attempt_id(self, mock_get_client):
+        mock_client = MagicMock()
+        mock_stage = MagicMock(spec=StageData)
+        mock_stage.attempt_id = 1
+        mock_client.get_stage_attempt.return_value = mock_stage
+        mock_get_client.return_value = mock_client
+
+        get_stage(
+            "app-1", stage_id=5, attempt_id=1, app_attempt_id="2", ctx=self.mock_ctx
+        )
+
+        mock_client.get_stage_attempt.assert_called_once_with(
+            app_id="app-1",
+            stage_id=5,
+            attempt_id=1,
+            details=False,
+            with_summaries=False,
+            app_attempt_id="2",
+        )
+
+    @patch("spark_history_mcp.tools.tools.get_client_or_default")
+    def test_list_stage_task_failures_resolves_stage_attempt_in_app_attempt(
+        self, mock_get_client
+    ):
+        mock_client = MagicMock()
+        stage_attempt = MagicMock()
+        stage_attempt.attempt_id = 0
+        mock_client.list_stage_attempts.return_value = [stage_attempt]
+        mock_client.list_stage_tasks.return_value = []
+        mock_get_client.return_value = mock_client
+
+        list_stage_task_failures("app-1", 5, app_attempt_id="1", ctx=self.mock_ctx)
+
+        # The latest stage attempt is looked up within the requested app attempt.
+        mock_client.list_stage_attempts.assert_called_once_with(
+            app_id="app-1",
+            stage_id=5,
+            details=False,
+            with_summaries=False,
+            app_attempt_id="1",
+        )
+        mock_client.list_stage_tasks.assert_called_once_with(
+            app_id="app-1",
+            stage_id=5,
+            attempt_id=0,
+            status="failed",
+            app_attempt_id="1",
+        )
+
+    @patch("spark_history_mcp.tools.tools.get_client_or_default")
+    def test_get_executor_summary_forwards_app_attempt_id(self, mock_get_client):
+        mock_client = MagicMock()
+        mock_client.list_all_executors.return_value = []
+        mock_get_client.return_value = mock_client
+
+        result = get_executor_summary("app-1", app_attempt_id="2", ctx=self.mock_ctx)
+
+        self.assertEqual(result["total_executors"], 0)
+        mock_client.list_all_executors.assert_called_once_with(
+            app_id="app-1", app_attempt_id="2"
+        )
+
+    @patch("spark_history_mcp.tools.tools.get_client_or_default")
+    def test_get_job_bottlenecks_forwards_app_attempt_id(self, mock_get_client):
+        mock_client = MagicMock()
+        mock_client.list_stages.return_value = []
+        mock_client.list_jobs.return_value = []
+        mock_client.list_all_executors.return_value = []
+        mock_get_client.return_value = mock_client
+
+        get_job_bottlenecks("app-1", app_attempt_id="2", ctx=self.mock_ctx)
+
+        for call in mock_client.list_stages.call_args_list:
+            self.assertEqual(call.kwargs["app_attempt_id"], "2")
+        self.assertEqual(mock_client.list_stages.call_count, 2)
+        mock_client.list_jobs.assert_called_once_with(
+            app_id="app-1", status=None, app_attempt_id="2"
+        )
+        mock_client.list_all_executors.assert_called_once_with(
+            app_id="app-1", app_attempt_id="2"
+        )
+
+    @patch("spark_history_mcp.tools.tools.get_client_or_default")
+    def test_get_resource_usage_timeline_forwards_app_attempt_id(self, mock_get_client):
+        mock_client = MagicMock()
+        mock_client.list_all_executors.return_value = []
+        mock_client.list_stages.return_value = []
+        mock_get_client.return_value = mock_client
+
+        get_resource_usage_timeline("app-1", app_attempt_id="2", ctx=self.mock_ctx)
+
+        # The application itself is looked up by its base ID (all attempts).
+        mock_client.get_application.assert_called_once_with("app-1")
+        mock_client.list_all_executors.assert_called_once_with(
+            app_id="app-1", app_attempt_id="2"
+        )
+        mock_client.list_stages.assert_called_once_with(
+            app_id="app-1", app_attempt_id="2"
+        )

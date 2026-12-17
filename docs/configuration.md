@@ -55,6 +55,7 @@ SHS_SERVERS__*__AUTH__TOKEN
 SHS_SERVERS__*__VERIFY_SSL
 SHS_SERVERS__*__SSL_CA_CERT    Path to a PEM CA bundle for a specific server
 SHS_SERVERS__*__TIMEOUT
+SHS_SERVERS__*__CONNECT_RETRIES  Retries after a connection error (default: 3)
 SHS_SERVERS__*__EMR_CLUSTER_ARN
 SHS_SERVERS__*__INCLUDE_PLAN_DESCRIPTION
 ```

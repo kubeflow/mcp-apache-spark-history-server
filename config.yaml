@@ -13,6 +13,7 @@ servers:
   # production:
   #   url: "https://spark-history.company.com:18080"
   #   verify_ssl: true
+  #   connect_retries: 3
   #   # Path inside the process/container to a PEM bundle for a private CA.
   #   ssl_ca_cert: "/etc/ssl/custom-ca/ca-bundle.pem"
   #   auth:
@@ -84,4 +85,5 @@ mcp:
 # SHS_SERVERS__*__VERIFY_SSL - Whether to verify SSL for a specific server (true/false)
 # SHS_SERVERS__*__SSL_CA_CERT - Path to a PEM CA bundle for a specific server
 # SHS_SERVERS__*__TIMEOUT - HTTP request timeout in seconds for a specific server (default: 30)
+# SHS_SERVERS__*__CONNECT_RETRIES - Retries after a connection error for a specific server (default: 3)
 # SHS_SERVERS__*__EMR_CLUSTER_ARN - EMR cluster ARN for a specific server
