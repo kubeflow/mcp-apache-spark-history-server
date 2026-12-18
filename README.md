@@ -91,6 +91,7 @@ spark-mcp
 | `list_stages` | List stages with status filtering and sorting |
 | `get_stage` | Stage detail with attempt and task metric distributions |
 | `list_stage_task_failures` | Failed tasks of a stage with full exception/stack trace error messages |
+| `list_stage_tasks` | One page of a stage's tasks with per-task metrics, a status filter, and sorting by executor run time |
 
 #### Executor, Storage & Environment
 
