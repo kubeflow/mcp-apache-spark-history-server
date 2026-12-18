@@ -17,6 +17,7 @@ from spark_history_mcp.api_client.models.stage_data import StageData
 from spark_history_mcp.api_client.models.task import Task
 from spark_history_mcp.api_client.models.task_metrics_summary import TaskMetricsSummary
 from spark_history_mcp.api_client.models.thread_stack_trace import ThreadStackTrace
+from spark_history_mcp.api_client.models.version import Version
 from spark_history_mcp.models.mcp_types import StageTask
 from spark_history_mcp.tools.tools import (
     _ERROR_LINE_LIMIT,
@@ -35,7 +36,9 @@ from spark_history_mcp.tools.tools import (
     get_executor_summary,
     get_executor_thread_dump,
     get_job_bottlenecks,
+    get_job_details,
     get_resource_usage_timeline,
+    get_spark_version,
     get_sql_execution,
     get_stage,
     list_applications,
@@ -114,6 +117,28 @@ class TestTools(unittest.TestCase):
             get_client_or_default(self.mock_ctx)
 
         self.assertIn("No Spark client found", str(context.exception))
+
+    def test_get_spark_version_uses_named_server(self):
+        version = Version(spark="4.0.0")
+        self.mock_client2.get_spark_version.return_value = version
+
+        self.assertEqual(get_spark_version("server2", ctx=self.mock_ctx), version)
+        self.mock_client2.get_spark_version.assert_called_once_with()
+        self.mock_client1.get_spark_version.assert_not_called()
+
+    def test_get_job_details_discovers_server_and_passes_attempt(self):
+        discovery = self.mock_lifespan_context.app_discovery
+        discovery.get_client_for_app.return_value = (self.mock_client2, "server2")
+        job = Job(jobId=7, name="train", status="SUCCEEDED")
+        self.mock_client2.get_job_details.return_value = job
+
+        result = get_job_details("app-1", 7, app_attempt_id="2", ctx=self.mock_ctx)
+
+        self.assertEqual(result, job)
+        discovery.get_client_for_app.assert_called_once_with("app-1", None)
+        self.mock_client2.get_job_details.assert_called_once_with(
+            "app-1", 7, app_attempt_id="2"
+        )
 
     @staticmethod
     def _job(
