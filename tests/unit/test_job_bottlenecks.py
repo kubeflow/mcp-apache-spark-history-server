@@ -5,8 +5,8 @@ from unittest.mock import MagicMock, patch
 from spark_history_mcp.api_client.models.stage_data import StageData
 from spark_history_mcp.api_client.models.task_metrics_summary import TaskMetricsSummary
 from spark_history_mcp.tools.tools import (
+    _data_skew,
     _parse_spark_bytes,
-    _skewed_metrics,
     get_job_bottlenecks,
 )
 
@@ -42,56 +42,71 @@ def _stage(stage_id, seconds, tasks=200, attempt_id=0):
     return stage
 
 
-class TestSkewedMetrics(unittest.TestCase):
-    def test_long_straggler_task_is_skewed(self):
-        metrics = _skewed_metrics(
-            _summary(duration_ms=[10_000, 12_000, 1_200_000]), 5.0
+class TestDataSkew(unittest.TestCase):
+    def test_a_long_task_alone_is_not_data_skew(self):
+        """Duration can come from CPU contention, a slow node or GC."""
+        summary = _summary(
+            duration_ms=[10_000, 12_000, 1_200_000],
+            shuffle_read=[500 * MB, 510 * MB, 520 * MB],
         )
-        self.assertEqual(len(metrics), 1)
-        self.assertEqual(metrics[0]["metric"], "duration_seconds")
-        self.assertEqual(metrics[0]["median"], 10.0)
-        self.assertEqual(metrics[0]["max"], 1200.0)
-        self.assertEqual(metrics[0]["max_to_median"], 120.0)
+        self.assertEqual(_data_skew(summary, 5.0), [])
 
     def test_even_tasks_are_not_skewed(self):
         summary = _summary(
             duration_ms=[60_000, 65_000, 80_000],
             shuffle_read=[500 * MB, 510 * MB, 600 * MB],
         )
-        self.assertEqual(_skewed_metrics(summary, 5.0), [])
+        self.assertEqual(_data_skew(summary, 5.0), [])
 
     def test_small_tasks_are_not_skewed_even_with_a_high_ratio(self):
-        # 100x the median, but the largest task still runs only 10 seconds and reads 10 MB.
-        summary = _summary(
-            duration_ms=[100, 200, 10_000], shuffle_read=[MB / 10, MB, 10 * MB]
-        )
-        self.assertEqual(_skewed_metrics(summary, 5.0), [])
+        # 100x the median, but the largest task still reads only 10 MB.
+        summary = _summary(shuffle_read=[MB / 10, MB, 10 * MB])
+        self.assertEqual(_data_skew(summary, 5.0), [])
+
+    def test_a_large_task_below_the_ratio_is_not_skewed(self):
+        # Over the 256 MB size, but only 4x the median.
+        summary = _summary(shuffle_read=[100 * MB, 120 * MB, 400 * MB])
+        self.assertEqual(_data_skew(summary, 5.0), [])
+
+    def test_both_limits_are_strict_as_in_aqe(self):
+        # Exactly 5x the median and exactly 256 MB is not skewed; AQE uses ">".
+        at_limit = _summary(shuffle_read=[256 * MB / 5, 60 * MB, 256 * MB])
+        self.assertEqual(_data_skew(at_limit, 5.0), [])
+        self.assertEqual(_data_skew(at_limit, 4.9), [])
+        self.assertEqual(_data_skew(at_limit, 5.0, min_task_mb=255.0), [])
+        self.assertEqual(len(_data_skew(at_limit, 4.9, min_task_mb=255.0)), 1)
 
     def test_shuffle_read_skew(self):
-        metrics = _skewed_metrics(
-            _summary(shuffle_read=[20 * MB, 25 * MB, 4096 * MB]), 5.0
+        metrics = _data_skew(_summary(shuffle_read=[20 * MB, 25 * MB, 4096 * MB]), 5.0)
+        self.assertEqual(
+            metrics,
+            [
+                {
+                    "metric": "shuffle_read_mb",
+                    "median": 20.0,
+                    "p75": 25.0,
+                    "max": 4096.0,
+                    "max_to_median": 204.8,
+                }
+            ],
         )
-        self.assertEqual([m["metric"] for m in metrics], ["shuffle_read_mb"])
-        self.assertEqual(metrics[0]["max"], 4096.0)
 
     def test_input_skew(self):
-        metrics = _skewed_metrics(
-            _summary(input_bytes=[64 * MB, 64 * MB, 2048 * MB]), 5.0
-        )
+        metrics = _data_skew(_summary(input_bytes=[64 * MB, 64 * MB, 2048 * MB]), 5.0)
         self.assertEqual([m["metric"] for m in metrics], ["input_mb"])
 
     def test_empty_median_task_reports_no_ratio(self):
-        metrics = _skewed_metrics(_summary(shuffle_read=[0, 0, 1024 * MB]), 5.0)
+        metrics = _data_skew(_summary(shuffle_read=[0, 0, 1024 * MB]), 5.0)
         self.assertEqual(len(metrics), 1)
         self.assertIsNone(metrics[0]["max_to_median"])
 
     def test_skew_factor_is_respected(self):
-        summary = _summary(duration_ms=[30_000, 40_000, 120_000])  # 4x the median
-        self.assertEqual(_skewed_metrics(summary, 5.0), [])
-        self.assertEqual(len(_skewed_metrics(summary, 3.0)), 1)
+        summary = _summary(shuffle_read=[100 * MB, 120 * MB, 400 * MB])  # 4x
+        self.assertEqual(_data_skew(summary, 5.0), [])
+        self.assertEqual(len(_data_skew(summary, 3.0)), 1)
 
     def test_missing_metrics_are_ignored(self):
-        self.assertEqual(_skewed_metrics(_summary(), 5.0), [])
+        self.assertEqual(_data_skew(_summary(), 5.0), [])
 
 
 class TestGetJobBottlenecksSkew(unittest.TestCase):
@@ -126,10 +141,18 @@ class TestGetJobBottlenecksSkew(unittest.TestCase):
         self.assertEqual([s["stage_id"] for s in skewed], [1])
         self.assertEqual(skewed[0]["task_count"], 200)
         self.assertEqual(
-            [m["metric"] for m in skewed[0]["skewed_metrics"]],
-            ["duration_seconds", "shuffle_read_mb"],
+            [m["metric"] for m in skewed[0]["data_skew"]], ["shuffle_read_mb"]
         )
-        self.assertEqual(result["performance_bottlenecks"]["straggler_stages"], [])
+        self.assertEqual(
+            skewed[0]["duration_distribution"],
+            {
+                "median_seconds": 10.0,
+                "p75_seconds": 12.0,
+                "max_seconds": 1200.0,
+                "max_to_median": 120.0,
+            },
+        )
+        self.assertNotIn("straggler_stages", result["performance_bottlenecks"])
         skew_recs = [r for r in result["recommendations"] if r["type"] == "skew"]
         self.assertEqual(len(skew_recs), 1)
         self.assertIn("(1)", skew_recs[0]["issue"])
@@ -141,8 +164,7 @@ class TestGetJobBottlenecksSkew(unittest.TestCase):
             app_attempt_id=None,
         )
 
-    def test_a_long_task_without_more_data_is_a_straggler_not_skew(self):
-        """Duration alone can come from CPU contention, a slow node or GC."""
+    def test_a_long_task_without_more_data_is_not_reported(self):
         self.client.list_stages.return_value = [_stage(1, 1300)]
         self.client.get_stage_task_summary.return_value = _summary(
             duration_ms=[10_000, 12_000, 1_200_000],
@@ -151,12 +173,8 @@ class TestGetJobBottlenecksSkew(unittest.TestCase):
 
         result = get_job_bottlenecks("app-1", ctx=self.ctx)
 
-        bottlenecks = result["performance_bottlenecks"]
-        self.assertEqual(bottlenecks["skewed_stages"], [])
-        self.assertEqual([s["stage_id"] for s in bottlenecks["straggler_stages"]], [1])
-        types = [r["type"] for r in result["recommendations"]]
-        self.assertIn("straggler", types)
-        self.assertNotIn("skew", types)
+        self.assertEqual(result["performance_bottlenecks"]["skewed_stages"], [])
+        self.assertNotIn("skew", [r["type"] for r in result["recommendations"]])
 
     def test_thresholds_come_from_the_application_config(self):
         self.client.list_stages.return_value = [_stage(1, 1300)]

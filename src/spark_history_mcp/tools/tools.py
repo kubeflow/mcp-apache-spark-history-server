@@ -1865,25 +1865,18 @@ def compare_stages(
     )
 
 
-# Skew detection in get_job_bottlenecks. A stage is skewed on a metric when its
-# largest successful task is at least a factor times the median task and also
-# above an absolute floor, the same shape as AQE's skew join test. The factor and
-# the byte floor are read from the application's own
+# Data skew detection in get_job_bottlenecks. A stage is skewed on shuffle read
+# or input size when its largest successful task is more than a factor times the
+# median task and also more than an absolute size, the same test AQE's skew join
+# uses. The factor and the size are read from the application's own
 # spark.sql.adaptive.skewJoin.skewedPartitionFactor and
-# skewedPartitionThresholdInBytes, so a job tuned for its data is judged by its
-# own settings; Spark's defaults apply when it sets neither. The floors keep
-# stages whose tasks are all small from being reported.
+# skewedPartitionThresholdInBytes, with Spark's defaults when it sets neither.
 _SKEW_QUANTILES = "0.5,0.75,1.0"
 _SKEW_MIN_TASKS = 5
-_SKEW_MIN_TASK_SECONDS = 30.0
 _SKEW_FACTOR_CONF = "spark.sql.adaptive.skewJoin.skewedPartitionFactor"
 _SKEW_THRESHOLD_CONF = "spark.sql.adaptive.skewJoin.skewedPartitionThresholdInBytes"
 _SKEW_DEFAULT_FACTOR = 5.0
 _SKEW_DEFAULT_THRESHOLD_BYTES = 256 * 1024 * 1024
-# Metrics that measure how much data a task read. Only these show data skew:
-# a task can also run long because of CPU contention, a slow node or GC.
-_DATA_METRICS = ("shuffle_read_mb", "input_mb")
-
 _BYTE_UNITS = {
     "": 1,
     "b": 1,
@@ -1922,7 +1915,7 @@ def _skew_thresholds(
     app_attempt_id: Optional[str],
     skew_factor: Optional[float],
 ) -> Dict[str, Any]:
-    """The factor and floors skew is judged by, from the app's config where set."""
+    """The factor and size skew is judged by, from the app's config where set."""
     properties: Dict[str, str] = {}
     try:
         environment = client.get_environment(
@@ -1947,7 +1940,6 @@ def _skew_thresholds(
             (threshold or _SKEW_DEFAULT_THRESHOLD_BYTES) / (1024 * 1024), 2
         ),
         "min_task_mb_source": _SKEW_THRESHOLD_CONF if threshold else "spark default",
-        "min_task_seconds": _SKEW_MIN_TASK_SECONDS,
     }
 
 
@@ -1961,53 +1953,56 @@ def _quantile_triple(values: Any) -> Optional[tuple]:
     return float(median), float(p75 or 0), float(maximum)
 
 
-def _skewed_metrics(
+def _distribution(median: float, p75: float, maximum: float) -> Dict[str, Any]:
+    return {
+        "median": round(median, 2),
+        "p75": round(p75, 2),
+        "max": round(maximum, 2),
+        # None when the median task is empty, i.e. one task has all of it.
+        "max_to_median": round(maximum / median, 1) if median > 0 else None,
+    }
+
+
+def _data_skew(
     summary: Any,
     skew_factor: float,
     min_task_mb: float = _SKEW_DEFAULT_THRESHOLD_BYTES / (1024 * 1024),
 ) -> List[Dict[str, Any]]:
-    """Return the task metrics of one stage summary that look skewed."""
-    shuffle_read = getattr(summary, "shuffle_read_metrics", None)
-    input_metrics = getattr(summary, "input_metrics", None)
+    """Return the shuffle read and input metrics of one stage summary that are skewed."""
+    mb = 1 / (1024 * 1024)
     candidates = [
         (
-            "duration_seconds",
-            getattr(summary, "duration", None),
-            1 / 1000,
-            _SKEW_MIN_TASK_SECONDS,
-        ),
-        (
             "shuffle_read_mb",
-            getattr(shuffle_read, "read_bytes", None),
-            1 / (1024 * 1024),
-            min_task_mb,
+            getattr(getattr(summary, "shuffle_read_metrics", None), "read_bytes", None),
         ),
         (
             "input_mb",
-            getattr(input_metrics, "bytes_read", None),
-            1 / (1024 * 1024),
-            min_task_mb,
+            getattr(getattr(summary, "input_metrics", None), "bytes_read", None),
         ),
     ]
     skewed = []
-    for metric, values, scale, floor in candidates:
+    for metric, values in candidates:
         triple = _quantile_triple(values)
         if triple is None:
             continue
-        median, p75, maximum = (v * scale for v in triple)
-        if maximum < floor or maximum < skew_factor * median:
-            continue
-        skewed.append(
-            {
-                "metric": metric,
-                "median": round(median, 2),
-                "p75": round(p75, 2),
-                "max": round(maximum, 2),
-                # None when the median task is empty, i.e. one task has all of it.
-                "max_to_median": round(maximum / median, 1) if median > 0 else None,
-            }
-        )
+        median, p75, maximum = (v * mb for v in triple)
+        if maximum > skew_factor * median and maximum > min_task_mb:
+            skewed.append({"metric": metric, **_distribution(median, p75, maximum)})
     return skewed
+
+
+def _duration_distribution(summary: Any) -> Optional[Dict[str, Any]]:
+    """Task durations of a skewed stage, to show how much the skew cost."""
+    triple = _quantile_triple(getattr(summary, "duration", None))
+    if triple is None:
+        return None
+    median, p75, maximum = (v / 1000 for v in triple)
+    return {
+        "median_seconds": round(median, 2),
+        "p75_seconds": round(p75, 2),
+        "max_seconds": round(maximum, 2),
+        "max_to_median": round(maximum / median, 1) if median > 0 else None,
+    }
 
 
 def _find_skewed_stages(
@@ -2016,15 +2011,9 @@ def _find_skewed_stages(
     stages: List[StageData],
     thresholds: Dict[str, Any],
     app_attempt_id: Optional[str] = None,
-) -> tuple:
-    """Split the given stages into data-skewed stages and straggler stages.
-
-    A stage is data-skewed when a task read far more shuffle or input data than
-    the median. A stage whose long task read no more than the rest is a
-    straggler instead: the time went to something other than data volume.
-    """
+) -> List[Dict[str, Any]]:
+    """Return the given stages whose shuffle read or input size is skewed."""
     skewed_stages: List[Dict[str, Any]] = []
-    straggler_stages: List[Dict[str, Any]] = []
     for stage in stages:
         # The summary is best-effort; a stage whose summary cannot be read is skipped.
         try:
@@ -2038,23 +2027,20 @@ def _find_skewed_stages(
         except Exception as e:
             logger.debug("No task summary for stage %s: %s", stage.stage_id, e)
             continue
-        metrics = _skewed_metrics(
-            summary, thresholds["factor"], thresholds["min_task_mb"]
-        )
-        if not metrics:
+        data_skew = _data_skew(summary, thresholds["factor"], thresholds["min_task_mb"])
+        if not data_skew:
             continue
-        entry = {
-            "stage_id": stage.stage_id,
-            "attempt_id": stage.attempt_id,
-            "name": stage.name,
-            "task_count": stage.num_tasks,
-            "skewed_metrics": metrics,
-        }
-        if any(m["metric"] in _DATA_METRICS for m in metrics):
-            skewed_stages.append(entry)
-        else:
-            straggler_stages.append(entry)
-    return skewed_stages, straggler_stages
+        skewed_stages.append(
+            {
+                "stage_id": stage.stage_id,
+                "attempt_id": stage.attempt_id,
+                "name": stage.name,
+                "task_count": stage.num_tasks,
+                "data_skew": data_skew,
+                "duration_distribution": _duration_distribution(summary),
+            }
+        )
+    return skewed_stages
 
 
 @tool(annotations=ToolAnnotations(readOnlyHint=True))
@@ -2078,15 +2064,12 @@ def get_job_bottlenecks(
         server: Optional server name to use (uses default if not specified)
         top_n: Number of top bottlenecks to return
         app_attempt_id: Optional YARN application attempt ID (latest if omitted)
-        skew_factor: How many times larger than the median task the largest
-            task must be for one of the slowest stages to count as skewed.
-            Defaults to the application's
+        skew_factor: How many times larger than the median task's shuffle read
+            or input the largest task's must be for one of the slowest stages
+            to count as skewed. Defaults to the application's
             spark.sql.adaptive.skewJoin.skewedPartitionFactor, or Spark's
-            default of 5. The largest task must also read at least the app's
-            skewedPartitionThresholdInBytes (256 MB by default) or run at
-            least 30 seconds. Only shuffle read or input size counts as data
-            skew; a long task that read no more than the rest is reported as
-            a straggler.
+            default of 5. The largest task must also read more than the app's
+            skewedPartitionThresholdInBytes (256 MB by default).
 
     Returns:
         Dictionary containing identified bottlenecks and recommendations
@@ -2150,11 +2133,10 @@ def get_job_bottlenecks(
         if (stage.num_complete_tasks or 0) >= _SKEW_MIN_TASKS
     ]
     skewed_stages: List[Dict[str, Any]] = []
-    straggler_stages: List[Dict[str, Any]] = []
     skew_thresholds = None
     if skew_candidates:
         skew_thresholds = _skew_thresholds(client, app_id, app_attempt_id, skew_factor)
-        skewed_stages, straggler_stages = _find_skewed_stages(
+        skewed_stages = _find_skewed_stages(
             client, app_id, skew_candidates, skew_thresholds, app_attempt_id
         )
 
@@ -2194,7 +2176,6 @@ def get_job_bottlenecks(
                 for job in slowest_jobs[:top_n]
             ],
             "skewed_stages": skewed_stages,
-            "straggler_stages": straggler_stages,
             "skew_thresholds": skew_thresholds,
         },
         "resource_bottlenecks": {
@@ -2228,24 +2209,12 @@ def get_job_bottlenecks(
                 "type": "skew",
                 "priority": "high",
                 "issue": f"Data skew in {len(skewed_stages)} of the slowest stages ({stage_ids})",
-                "suggestion": "A few tasks read far more data than the rest. For skewed "
-                "joins, enable AQE skew join handling (spark.sql.adaptive.enabled and "
-                "spark.sql.adaptive.skewJoin.enabled); otherwise salt or pre-aggregate "
-                "the hot keys, or repartition on a better-distributed column",
-            }
-        )
-
-    if straggler_stages:
-        stage_ids = ", ".join(str(s["stage_id"]) for s in straggler_stages)
-        bottlenecks["recommendations"].append(
-            {
-                "type": "straggler",
-                "priority": "medium",
-                "issue": f"Straggler tasks in {len(straggler_stages)} of the slowest stages ({stage_ids})",
-                "suggestion": "A few tasks ran far longer than the rest without reading "
-                "more data, which points to CPU contention, a slow node or GC rather "
-                "than skew. Compare those tasks' executors and GC time, or enable "
-                "spark.speculation to retry slow tasks elsewhere",
+                "suggestion": "A few tasks read far more data than the rest. For a "
+                "sort-merge or shuffled hash join, make sure spark.sql.adaptive.enabled "
+                "and spark.sql.adaptive.skewJoin.enabled are on so AQE splits the skewed "
+                "partitions. AQE does not split skew in aggregations, windows or "
+                "non-splittable input files, so for those salt or pre-aggregate the hot "
+                "keys, or repartition on a better-distributed column",
             }
         )
 
