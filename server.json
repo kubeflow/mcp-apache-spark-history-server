@@ -1,0 +1,65 @@
+{
+  "$schema": "https://static.modelcontextprotocol.io/schemas/2025-12-11/server.schema.json",
+  "name": "io.github.kubeflow/mcp-apache-spark-history-server",
+  "title": "Spark History Server",
+  "description": "Analyze Apache Spark jobs, stages and SQL queries through the Spark History Server",
+  "repository": {
+    "url": "https://github.com/kubeflow/mcp-apache-spark-history-server",
+    "source": "github"
+  },
+  "version": "1.1.0",
+  "packages": [
+    {
+      "registryType": "pypi",
+      "registryBaseUrl": "https://pypi.org",
+      "identifier": "mcp-apache-spark-history-server",
+      "version": "1.1.0",
+      "runtimeHint": "uvx",
+      "transport": {
+        "type": "stdio"
+      },
+      "environmentVariables": [
+        {
+          "name": "SHS_MCP__TRANSPORT",
+          "description": "MCP transport; stdio for MCP clients that launch the server",
+          "isRequired": true,
+          "format": "string",
+          "value": "stdio"
+        },
+        {
+          "name": "SHS_SERVERS__LOCAL__URL",
+          "description": "URL of the Spark History Server, e.g. http://localhost:18080",
+          "isRequired": false,
+          "format": "string",
+          "default": "http://localhost:18080"
+        },
+        {
+          "name": "SHS_SERVERS__LOCAL__AUTH__USERNAME",
+          "description": "Basic auth user name for the Spark History Server",
+          "isRequired": false,
+          "format": "string"
+        },
+        {
+          "name": "SHS_SERVERS__LOCAL__AUTH__PASSWORD",
+          "description": "Basic auth password for the Spark History Server",
+          "isRequired": false,
+          "isSecret": true,
+          "format": "string"
+        },
+        {
+          "name": "SHS_SERVERS__LOCAL__AUTH__TOKEN",
+          "description": "Bearer token for the Spark History Server",
+          "isRequired": false,
+          "isSecret": true,
+          "format": "string"
+        },
+        {
+          "name": "SHS_MCP_CONFIG",
+          "description": "Path to a config.yaml, for several servers or other settings (see docs/configuration.md)",
+          "isRequired": false,
+          "format": "filepath"
+        }
+      ]
+    }
+  ]
+}

@@ -39,6 +39,8 @@ See the [CLI documentation](skills/cli/README.md) for installation and full usag
 
 An [MCP](https://modelcontextprotocol.io/) server published on [PyPI](https://pypi.org/project/mcp-apache-spark-history-server/) that exposes Spark History Server data as tools and guided prompts.
 
+<!-- mcp-name: io.github.kubeflow/mcp-apache-spark-history-server -->
+
 Connection refused, TLS or authentication error? See [Troubleshooting](TROUBLESHOOTING.md) and [Configuration](docs/configuration.md).
 
 ### Coding Agent Integration
