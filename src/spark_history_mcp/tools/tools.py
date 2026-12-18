@@ -1,7 +1,7 @@
 import heapq
 import logging
 from datetime import datetime
-from typing import Any, Dict, List, Optional, Union
+from typing import Any, Dict, List, Literal, Optional, Union, get_args
 
 from mcp.server.mcpserver import Context
 from mcp.types import ToolAnnotations
@@ -34,6 +34,10 @@ from spark_history_mcp.models.mcp_types import (
 from ..utils.utils import error_text, parallel_execute
 
 logger = logging.getLogger(__name__)
+
+JobSortBy = Literal["duration", "failed-tasks", "id"]
+StageSortBy = Literal["duration", "failed-tasks", "id"]
+ExecutorSortBy = Literal["failed-tasks", "duration", "gc", "id"]
 
 
 def _parse_spark_datetime(
@@ -219,7 +223,7 @@ def _sort_jobs(jobs: List[Job], sort_by: Optional[str]) -> List[Job]:
         return sorted(jobs, key=lambda j: j.num_failed_tasks or 0, reverse=True)
     if sort_by == "id":
         return sorted(jobs, key=lambda j: j.job_id or 0, reverse=True)
-    if sort_by is not None:
+    if sort_by is not None and sort_by not in get_args(JobSortBy):
         raise ValueError(
             f"invalid sort_by {sort_by!r}; expected 'duration', 'failed-tasks', or 'id'"
         )
@@ -248,7 +252,7 @@ def _sort_stages(stages: List[StageData], sort_by: Optional[str]) -> List[StageD
         return sorted(stages, key=lambda s: s.num_failed_tasks or 0, reverse=True)
     if sort_by == "id":
         return sorted(stages, key=lambda s: s.stage_id or 0, reverse=True)
-    if sort_by is not None:
+    if sort_by is not None and sort_by not in get_args(StageSortBy):
         raise ValueError(
             f"invalid sort_by {sort_by!r}; expected 'duration', 'failed-tasks', or 'id'"
         )
@@ -267,7 +271,7 @@ def _sort_executors(
     if sort_by == "id":
         # Ascending string comparison (IDs are "driver", "1", "2", ...).
         return sorted(executors, key=lambda e: e.id or "")
-    if sort_by is not None:
+    if sort_by is not None and sort_by not in get_args(ExecutorSortBy):
         raise ValueError(
             f"invalid sort_by {sort_by!r}; expected 'failed-tasks', 'duration', 'gc', or 'id'"
         )
@@ -430,7 +434,7 @@ def list_jobs(
     server: Optional[str] = None,
     status: Optional[list[str]] = None,
     job_id: Optional[int] = None,
-    sort_by: Optional[str] = None,
+    sort_by: Optional[JobSortBy] = None,
     app_attempt_id: Optional[str] = None,
     offset: int = 0,
     length: Optional[int] = None,
@@ -492,7 +496,7 @@ def list_stages(
     app_id: str,
     server: Optional[str] = None,
     status: Optional[list[str]] = None,
-    sort_by: Optional[str] = None,
+    sort_by: Optional[StageSortBy] = None,
     with_summaries: bool = False,
     app_attempt_id: Optional[str] = None,
     offset: int = 0,
@@ -846,7 +850,7 @@ def list_executors(
     app_id: str,
     server: Optional[str] = None,
     executor_id: Optional[str] = None,
-    sort_by: Optional[str] = None,
+    sort_by: Optional[ExecutorSortBy] = None,
     include_inactive: bool = False,
     app_attempt_id: Optional[str] = None,
     offset: int = 0,
