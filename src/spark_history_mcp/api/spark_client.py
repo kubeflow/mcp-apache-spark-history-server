@@ -524,6 +524,8 @@ class SparkRestClient:
         executions. The executions are lightweight: no plan text and no node
         details.
         """
+        if page_size <= 0:
+            raise ValueError("page_size must be positive")
         executions: List[SQLExecution] = []
         offset = 0
         while True:
