@@ -914,6 +914,31 @@ class TestTools(unittest.TestCase):
         )
 
     @patch("spark_history_mcp.tools.tools.get_client_or_default")
+    def test_list_sql_executions_sort_by_id(self, mock_get_client):
+        """sort_by='id' orders by descending execution id"""
+        mock_client = MagicMock()
+        mock_client.list_all_sql_executions.return_value = [
+            self._mk_sql(1, 5000),
+            self._mk_sql(3, 1000),
+            self._mk_sql(2, 3000),
+        ]
+        mock_get_client.return_value = mock_client
+
+        result = list_sql_executions("spark-app-123", sort_by="id", ctx=self.mock_ctx)
+
+        self.assertEqual([r.id for r in result], [3, 2, 1])
+
+    @patch("spark_history_mcp.tools.tools.get_client_or_default")
+    def test_list_sql_executions_sort_by_invalid(self, mock_get_client):
+        """An unknown sort_by value raises ValueError"""
+        mock_client = MagicMock()
+        mock_client.list_all_sql_executions.return_value = [self._mk_sql(1, 5000)]
+        mock_get_client.return_value = mock_client
+
+        with self.assertRaises(ValueError):
+            list_sql_executions("spark-app-123", sort_by="bogus", ctx=self.mock_ctx)
+
+    @patch("spark_history_mcp.tools.tools.get_client_or_default")
     def test_list_sql_executions_default_sort_failed_first(self, mock_get_client):
         """Default ordering puts FAILED first, then RUNNING, then COMPLETED"""
         mock_client = MagicMock()

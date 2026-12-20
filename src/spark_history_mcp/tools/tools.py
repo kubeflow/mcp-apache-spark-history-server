@@ -48,6 +48,7 @@ logger = logging.getLogger(__name__)
 JobSortBy = Literal["duration", "failed-tasks", "id"]
 StageSortBy = Literal["duration", "failed-tasks", "id"]
 ExecutorSortBy = Literal["failed-tasks", "duration", "gc", "id"]
+SqlSortBy = Literal["duration", "id"]
 
 
 def _parse_spark_datetime(
@@ -204,6 +205,8 @@ def _sort_sql_executions(
         return sorted(executions, key=duration, reverse=True)
     if sort_by == "id":
         return sorted(executions, key=lambda e: e.id or 0, reverse=True)
+    if sort_by is not None and sort_by not in get_args(SqlSortBy):
+        raise ValueError(f"invalid sort_by {sort_by!r}; expected 'duration' or 'id'")
     # default: failed first, then by duration descending
     return sorted(
         executions,
@@ -1725,7 +1728,7 @@ def list_sql_executions(
     app_attempt_id: Optional[str] = None,
     status: Optional[str] = None,
     description: Optional[str] = None,
-    sort_by: Optional[str] = None,
+    sort_by: Optional[SqlSortBy] = None,
     limit: int = 20,
     page_size: int = 100,
     *,
