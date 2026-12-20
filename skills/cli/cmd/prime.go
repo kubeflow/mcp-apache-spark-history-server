@@ -90,12 +90,12 @@ CONFIG FILE
       auth:
         username: user
         password: pass
-      # or token-based:  auth: { token: "Bearer ..." }
+      # or token-based:  auth: { token: "your-token-here" }
 
   Fields per server:
     url             Base URL of the Spark History Server (required)
     default         true to use this server when --server is omitted
-    verify_ssl      TLS verification (default: false)
+    verify_ssl      TLS verification (default: true)
     auth.username   Basic auth username
     auth.password   Basic auth password
     auth.token      Bearer token (alternative to username/password)
