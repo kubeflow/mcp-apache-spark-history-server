@@ -66,7 +66,7 @@ def _attempt_order(attempt_id: str) -> tuple[int, str]:
 
 
 def _resilient_call(method):
-    """Cross-cutting error handling for application-scoped methods.
+    """Cross-cutting error handling for SparkRestClient API methods.
 
     * On 401/403, if a re-auth callback is configured, refresh the cookie and
       retry once (covers EMR session-cookie rotation).
@@ -79,15 +79,21 @@ def _resilient_call(method):
 
     @functools.wraps(method)
     def wrapper(self, *args, **kwargs):
-        cookie_before = self._api.api_client.cookie
+        def _invoke_with_reauth(call_args, call_kwargs):
+            cookie_before = self._api.api_client.cookie
+            try:
+                return method(*call_args, **call_kwargs)
+            except (UnauthorizedException, ForbiddenException):
+                if not self._reauth:
+                    raise
+                self._refresh_cookie(cookie_before)
+                return method(*call_args, **call_kwargs)
+
         try:
-            return method(self, *args, **kwargs)
-        except (UnauthorizedException, ForbiddenException):
-            if not self._reauth:
-                raise
-            self._refresh_cookie(cookie_before)
-            return method(self, *args, **kwargs)
+            return _invoke_with_reauth((self, *args), kwargs)
         except NotFoundException as exc:
+            if method.__name__ == "get_application":
+                raise
             bound = signature.bind(self, *args, **kwargs)
             bound.apply_defaults()
             if bound.arguments.get("app_attempt_id"):
@@ -98,7 +104,7 @@ def _resilient_call(method):
                 # YARN apps always have named attempts, even with only one.
                 # Default to the latest, as the History Server's UI does.
                 bound.arguments["app_attempt_id"] = max(attempts, key=_attempt_order)
-                return method(*bound.args, **bound.kwargs)
+                return _invoke_with_reauth(bound.args, bound.kwargs)
             if attempts:
                 raise AttemptRequiredError(
                     f"Application '{app_id}' has multiple attempts "
@@ -226,6 +232,7 @@ class SparkRestClient:
     # ------------------------------------------------------------------
     # Applications
     # ------------------------------------------------------------------
+    @_resilient_call
     def list_applications(
         self,
         status: Optional[List[str]] = None,
@@ -254,6 +261,7 @@ class SparkRestClient:
             limit=limit,
         )
 
+    @_resilient_call
     def get_application(self, app_id: str) -> Application:
         """Get a single application (with all its attempts)."""
         return self._invoke(self._api.get_application, app_id)
