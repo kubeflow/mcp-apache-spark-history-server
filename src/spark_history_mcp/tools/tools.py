@@ -2360,6 +2360,7 @@ def get_resource_usage_timeline(
     return {
         "application_id": app_id,
         "application_name": app.name,
+        "timeline": resource_timeline,
         "summary": {
             "total_events": len(timeline_events),
             "executor_additions": len(
