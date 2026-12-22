@@ -22,6 +22,7 @@ from spark_history_mcp.api_client.models.executor import Executor
 from spark_history_mcp.api_client.models.job import Job
 from spark_history_mcp.api_client.models.rdd_storage_info import RDDStorageInfo
 from spark_history_mcp.api_client.models.sql_execution import SQLExecution
+from spark_history_mcp.api_client.models.version import Version
 from spark_history_mcp.config.config import ServerConfig
 
 
@@ -113,6 +114,22 @@ class TestSparkRestClient(unittest.TestCase):
         self.assertEqual(self.client.get_application("app-1"), app)
         self.mock_api.get_application.assert_called_once_with(
             "app-1", _request_timeout=self.timeout
+        )
+
+    def test_get_spark_version(self):
+        version = Version(spark="4.0.0")
+        self.mock_api.get_version.return_value = version
+
+        self.assertEqual(self.client.get_spark_version(), version)
+        self.mock_api.get_version.assert_called_once_with(_request_timeout=self.timeout)
+
+    def test_get_job_details_uses_attempt_path(self):
+        job = Job(jobId=7, name="train", status="SUCCEEDED")
+        self.mock_api.get_job.return_value = job
+
+        self.assertEqual(self.client.get_job_details("app-1", 7, "2"), job)
+        self.mock_api.get_job.assert_called_once_with(
+            "app-1/2", 7, _request_timeout=self.timeout
         )
 
     def test_list_jobs_plain_app_path(self):

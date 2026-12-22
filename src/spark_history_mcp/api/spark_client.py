@@ -44,6 +44,7 @@ from spark_history_mcp.api_client.models.stage_data import StageData
 from spark_history_mcp.api_client.models.task import Task
 from spark_history_mcp.api_client.models.task_metrics_summary import TaskMetricsSummary
 from spark_history_mcp.api_client.models.thread_stack_trace import ThreadStackTrace
+from spark_history_mcp.api_client.models.version import Version
 from spark_history_mcp.config.config import ServerConfig
 
 _DEFAULT_QUANTILES = "0.05, 0.25, 0.5, 0.75, 0.95"
@@ -272,6 +273,11 @@ class SparkRestClient:
         """Get a single application (with all its attempts)."""
         return self._invoke(self._api.get_application, app_id)
 
+    @_resilient_call
+    def get_spark_version(self) -> Version:
+        """Get the Spark version reported by this History Server."""
+        return self._invoke(self._api.get_version)
+
     # ------------------------------------------------------------------
     # Jobs
     # ------------------------------------------------------------------
@@ -293,6 +299,15 @@ class SparkRestClient:
             jobs = [j for j in jobs if j.status in wanted]
 
         return self._paginate(jobs, offset, length)
+
+    @_resilient_call
+    def get_job_details(
+        self, app_id: str, job_id: int, app_attempt_id: Optional[str] = None
+    ) -> Job:
+        """Fetch one job from the History Server."""
+        return self._invoke(
+            self._api.get_job, self._app_path(app_id, app_attempt_id), job_id
+        )
 
     # ------------------------------------------------------------------
     # Stages

@@ -22,6 +22,7 @@ from spark_history_mcp.api_client.models.sql_execution import SQLExecution
 from spark_history_mcp.api_client.models.stage_data import StageData
 from spark_history_mcp.api_client.models.task import Task
 from spark_history_mcp.api_client.models.task_metrics import TaskMetrics
+from spark_history_mcp.api_client.models.version import Version
 from spark_history_mcp.core.app import tool
 from spark_history_mcp.models.mcp_types import (
     FailedTask,
@@ -448,6 +449,37 @@ def list_applications(
             ]
 
         return all_apps
+
+
+@tool(annotations=ToolAnnotations(readOnlyHint=True))
+def get_spark_version(server: Optional[str] = None, *, ctx: Context) -> Version:
+    """Get the Spark version of the selected History Server.
+
+    Args:
+        server: Optional server name (uses the default server when omitted).
+    """
+    return get_client_or_default(ctx, server).get_spark_version()
+
+
+@tool(annotations=ToolAnnotations(readOnlyHint=True))
+def get_job_details(
+    app_id: str,
+    job_id: int,
+    server: Optional[str] = None,
+    app_attempt_id: Optional[str] = None,
+    *,
+    ctx: Context,
+) -> Job:
+    """Fetch a single Spark job by ID.
+
+    Args:
+        app_id: The Spark application ID.
+        job_id: The job ID within the application attempt.
+        server: Optional server name (discovers the application when omitted).
+        app_attempt_id: Optional YARN application attempt ID (latest if omitted).
+    """
+    client = get_client_or_default(ctx, server, app_id)
+    return client.get_job_details(app_id, job_id, app_attempt_id=app_attempt_id)
 
 
 @tool(annotations=ToolAnnotations(readOnlyHint=True))
