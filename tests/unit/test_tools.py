@@ -791,6 +791,67 @@ class TestTools(unittest.TestCase):
             quantiles="0.25,0.5,0.75",
         )
 
+    @patch("spark_history_mcp.tools.tools.get_client_or_default")
+    def test_get_stage_forwards_custom_quantiles_with_distributions(
+        self, mock_get_client
+    ):
+        """Custom quantiles are forwarded even when distributions are present"""
+        mock_client = MagicMock()
+        mock_stage = MagicMock(spec=StageData)
+        mock_stage.attempt_id = 0
+        mock_stage.task_metrics_distributions = MagicMock(spec=TaskMetricsSummary)
+        mock_client.get_stage_attempt.return_value = mock_stage
+        mock_get_client.return_value = mock_client
+
+        result = get_stage(
+            "app-123",
+            stage_id=1,
+            attempt_id=0,
+            with_summaries=True,
+            quantiles="0.25,0.5,0.75",
+            ctx=self.mock_ctx,
+        )
+
+        self.assertEqual(result, mock_stage)
+        mock_client.get_stage_attempt.assert_called_once_with(
+            app_id="app-123",
+            stage_id=1,
+            attempt_id=0,
+            details=False,
+            with_summaries=True,
+            app_attempt_id=None,
+            quantiles="0.25,0.5,0.75",
+        )
+        mock_client.get_stage_task_summary.assert_not_called()
+
+    @patch("spark_history_mcp.tools.tools.get_client_or_default")
+    def test_get_stage_latest_attempt_forwards_custom_quantiles(self, mock_get_client):
+        """Custom quantiles are forwarded when resolving the latest attempt"""
+        mock_client = MagicMock()
+        mock_stage = MagicMock(spec=StageData)
+        mock_stage.attempt_id = 1
+        mock_stage.task_metrics_distributions = MagicMock(spec=TaskMetricsSummary)
+        mock_client.list_stage_attempts.return_value = [mock_stage]
+        mock_get_client.return_value = mock_client
+
+        result = get_stage(
+            "app-123",
+            stage_id=1,
+            with_summaries=True,
+            quantiles="0.25,0.5",
+            ctx=self.mock_ctx,
+        )
+
+        self.assertEqual(result, mock_stage)
+        mock_client.list_stage_attempts.assert_called_once_with(
+            app_id="app-123",
+            stage_id=1,
+            details=False,
+            with_summaries=True,
+            app_attempt_id=None,
+            quantiles="0.25,0.5",
+        )
+
     # Tests for list_stages sorting
     @patch("spark_history_mcp.tools.tools.get_client_or_default")
     def test_list_stages_sort_by_duration(self, mock_get_client):
@@ -1013,6 +1074,20 @@ class TestTools(unittest.TestCase):
         result = list_sql_executions("spark-app-123", ctx=self.mock_ctx)
 
         self.assertEqual(result, [])
+
+    @patch("spark_history_mcp.tools.tools.get_client_or_default")
+    def test_list_sql_executions_rejects_non_positive_page_size(self, mock_get_client):
+        """page_size must be positive"""
+        mock_client = MagicMock()
+        mock_get_client.return_value = mock_client
+
+        for page_size in (0, -1):
+            with self.subTest(page_size=page_size):
+                with self.assertRaises(ValueError):
+                    list_sql_executions(
+                        "spark-app-123", page_size=page_size, ctx=self.mock_ctx
+                    )
+        mock_client.list_all_sql_executions.assert_not_called()
 
     # Tests for get_sql_execution tool
     @patch("spark_history_mcp.tools.tools.get_client_or_default")
@@ -1659,6 +1734,7 @@ class TestTools(unittest.TestCase):
                 "hadoopProperties": [["fs.defaultFS", "file:///"]],
                 "metricsProperties": [["*.sink.csv.class", "x"]],
                 "classpathEntries": [["/opt/spark/jars/x.jar", "System Classpath"]],
+                "resourceProfiles": [{"id": 0}],
             }
         )
 
@@ -1671,11 +1747,19 @@ class TestTools(unittest.TestCase):
         self.assertIsNone(env.hadoop_properties)
         self.assertIsNone(env.metrics_properties)
         self.assertIsNone(env.classpath_entries)
+        self.assertIsNone(env.resource_profiles)
 
     def test_filter_environment_section_runtime(self):
         """The runtime section maps to the runtime field."""
         env = _filter_environment_section(self._environment(), "runtime")
         self.assertIsNotNone(env.runtime)
+        self.assertIsNone(env.spark_properties)
+
+    def test_filter_environment_section_resource_profiles(self):
+        """The resource_profiles section keeps only resource_profiles."""
+        env = _filter_environment_section(self._environment(), "resource_profiles")
+        self.assertTrue(env.resource_profiles)
+        self.assertIsNone(env.runtime)
         self.assertIsNone(env.spark_properties)
 
     @patch("spark_history_mcp.tools.tools.get_client_or_default")

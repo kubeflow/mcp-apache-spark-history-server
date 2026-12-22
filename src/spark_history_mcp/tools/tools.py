@@ -49,6 +49,15 @@ JobSortBy = Literal["duration", "failed-tasks", "id"]
 StageSortBy = Literal["duration", "failed-tasks", "id"]
 ExecutorSortBy = Literal["failed-tasks", "duration", "gc", "id"]
 SqlSortBy = Literal["duration", "id"]
+EnvironmentSection = Literal[
+    "runtime",
+    "spark_properties",
+    "hadoop_properties",
+    "system_properties",
+    "metrics_properties",
+    "classpath_entries",
+    "resource_profiles",
+]
 
 
 def _parse_spark_datetime(
@@ -595,6 +604,7 @@ def get_stage(
         StageData object containing stage information
     """
     client = get_client_or_default(ctx, server, app_id)
+    summary_kwargs = {"quantiles": quantiles} if with_summaries and quantiles else {}
 
     if attempt_id is not None:
         # Get specific attempt
@@ -605,6 +615,7 @@ def get_stage(
             details=False,
             with_summaries=with_summaries,
             app_attempt_id=app_attempt_id,
+            **summary_kwargs,
         )
     else:
         # Get all attempts and use the latest one
@@ -614,6 +625,7 @@ def get_stage(
             details=False,
             with_summaries=with_summaries,
             app_attempt_id=app_attempt_id,
+            **summary_kwargs,
         )
 
         if not stages:
@@ -630,7 +642,6 @@ def get_stage(
         not hasattr(stage_data, "task_metrics_distributions")
         or stage_data.task_metrics_distributions is None
     ):
-        summary_kwargs = {"quantiles": quantiles} if quantiles else {}
         task_summary = client.get_stage_task_summary(
             app_id=app_id,
             stage_id=stage_id,
@@ -931,47 +942,26 @@ def list_stage_tasks(
 
 
 # Environment sections that can be requested individually via ``section``.
-_ENVIRONMENT_SECTION_FIELDS = (
-    "runtime",
-    "spark_properties",
-    "system_properties",
-    "hadoop_properties",
-    "metrics_properties",
-    "classpath_entries",
-)
+_ENVIRONMENT_SECTION_FIELDS = get_args(EnvironmentSection)
 
 
-def _resolve_environment_section(section: str) -> str:
-    """Resolve a requested ``section`` to a canonical environment field name.
-
-    Accepts the field names in ``_ENVIRONMENT_SECTION_FIELDS``, compared
-    case-insensitively. Raises ``ValueError`` for anything else.
-    """
-    keep_field = section.strip().lower()
-    if keep_field not in _ENVIRONMENT_SECTION_FIELDS:
+def _filter_environment_section(
+    env: Environment, section: EnvironmentSection
+) -> Environment:
+    """Return a copy of ``env`` with only the requested section populated."""
+    if section not in _ENVIRONMENT_SECTION_FIELDS:
         valid = ", ".join(repr(s) for s in _ENVIRONMENT_SECTION_FIELDS)
         raise ValueError(f"invalid section {section!r}; expected one of {valid}")
-    return keep_field
-
-
-def _filter_environment_section(env: Environment, section: str) -> Environment:
-    """Return a copy of ``env`` with only the requested section populated.
-
-    Fields for the other sections — and ``resource_profiles`` — are cleared so
-    the response carries only the requested data.
-    """
-    keep_field = _resolve_environment_section(section)
     filtered = env.model_copy(deep=True)
     for env_field in _ENVIRONMENT_SECTION_FIELDS:
-        if env_field != keep_field:
+        if env_field != section:
             setattr(filtered, env_field, None)
-    filtered.resource_profiles = None
     return filtered
 
 
 # Environment sections that hold [name, value] pairs, which ``key_filter`` applies to.
 _ENVIRONMENT_PAIR_FIELDS = tuple(
-    f for f in _ENVIRONMENT_SECTION_FIELDS if f != "runtime"
+    f for f in _ENVIRONMENT_SECTION_FIELDS if f not in ("runtime", "resource_profiles")
 )
 
 
@@ -1001,7 +991,7 @@ def get_environment(
     app_id: str,
     server: Optional[str] = None,
     app_attempt_id: Optional[str] = None,
-    section: Optional[str] = None,
+    section: Optional[EnvironmentSection] = None,
     key_filter: Optional[str] = None,
     *,
     ctx: Context,
@@ -1018,8 +1008,9 @@ def get_environment(
         app_attempt_id: Optional YARN application attempt ID (latest if omitted)
         section: Optional section filter to return only one part of the
             environment. One of "runtime", "spark_properties",
-            "system_properties", "hadoop_properties", "metrics_properties", or
-            "classpath_entries". When omitted, all sections are returned.
+            "hadoop_properties", "system_properties", "metrics_properties",
+            "classpath_entries", or "resource_profiles". When omitted, all
+            sections are returned.
         key_filter: Optional text to look for in property names, for example
             "spark.sql.adaptive" or "memory". Only entries whose name contains
             it (case-insensitive) are returned, in every property section and
@@ -1760,6 +1751,8 @@ def list_sql_executions(
 
     if limit < 0:
         raise ValueError("limit must be non-negative")
+    if page_size <= 0:
+        raise ValueError("page_size must be positive")
 
     all_executions = client.list_all_sql_executions(
         app_id, app_attempt_id=app_attempt_id, page_size=page_size

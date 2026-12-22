@@ -319,6 +319,13 @@ class TestSparkRestClient(unittest.TestCase):
         self.assertEqual(self.client.list_all_sql_executions("app-1"), [])
         self.mock_api.list_sql_executions.assert_called_once()
 
+    def test_list_all_sql_executions_rejects_non_positive_page_size(self):
+        for page_size in (0, -1):
+            with self.subTest(page_size=page_size):
+                with self.assertRaises(ValueError):
+                    self.client.list_all_sql_executions("app-1", page_size=page_size)
+        self.mock_api.list_sql_executions.assert_not_called()
+
 
 class TestCookieAuth(unittest.TestCase):
     """EMR-style cookie auth and re-auth-on-401/403 behaviour."""
