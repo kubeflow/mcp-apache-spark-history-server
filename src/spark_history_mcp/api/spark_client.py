@@ -65,17 +65,8 @@ def _attempt_order(attempt_id: str) -> tuple[int, str]:
     return (int(attempt_id), "") if attempt_id.isdigit() else (-1, attempt_id)
 
 
-def _resilient_call(method):
-    """Cross-cutting error handling for application-scoped methods.
-
-    * On 401/403, if a re-auth callback is configured, refresh the cookie and
-      retry once (covers EMR session-cookie rotation).
-    * On 404 with no ``app_attempt_id`` for an app that has named attempts,
-      retry once with the latest attempt when the method accepts one, else
-      re-raise as :class:`AttemptRequiredError`; otherwise propagate. The
-      attempt lookup only happens on the failure path.
-    """
-    signature = inspect.signature(method)
+def _reauth_call(method):
+    """Retry once after refreshing the session cookie on 401/403."""
 
     @functools.wraps(method)
     def wrapper(self, *args, **kwargs):
@@ -87,6 +78,27 @@ def _resilient_call(method):
                 raise
             self._refresh_cookie(cookie_before)
             return method(self, *args, **kwargs)
+
+    return wrapper
+
+
+def _resilient_call(method):
+    """Cross-cutting error handling for application-scoped methods.
+
+    * On 401/403, delegates to :func:`_reauth_call` to refresh the cookie and
+      retry once (covers EMR session-cookie rotation).
+    * On 404 with no ``app_attempt_id`` for an app that has named attempts,
+      retry once with the latest attempt when the method accepts one, else
+      re-raise as :class:`AttemptRequiredError`; otherwise propagate. The
+      attempt lookup only happens on the failure path.
+    """
+    signature = inspect.signature(method)
+    reauthed = _reauth_call(method)
+
+    @functools.wraps(method)
+    def wrapper(self, *args, **kwargs):
+        try:
+            return reauthed(self, *args, **kwargs)
         except NotFoundException as exc:
             bound = signature.bind(self, *args, **kwargs)
             bound.apply_defaults()
@@ -98,7 +110,7 @@ def _resilient_call(method):
                 # YARN apps always have named attempts, even with only one.
                 # Default to the latest, as the History Server's UI does.
                 bound.arguments["app_attempt_id"] = max(attempts, key=_attempt_order)
-                return method(*bound.args, **bound.kwargs)
+                return reauthed(*bound.args, **bound.kwargs)
             if attempts:
                 raise AttemptRequiredError(
                     f"Application '{app_id}' has multiple attempts "
@@ -226,6 +238,7 @@ class SparkRestClient:
     # ------------------------------------------------------------------
     # Applications
     # ------------------------------------------------------------------
+    @_reauth_call
     def list_applications(
         self,
         status: Optional[List[str]] = None,
@@ -254,6 +267,7 @@ class SparkRestClient:
             limit=limit,
         )
 
+    @_reauth_call
     def get_application(self, app_id: str) -> Application:
         """Get a single application (with all its attempts)."""
         return self._invoke(self._api.get_application, app_id)

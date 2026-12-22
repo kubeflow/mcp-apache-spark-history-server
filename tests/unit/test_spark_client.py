@@ -372,6 +372,74 @@ class TestCookieAuth(unittest.TestCase):
         with self.assertRaises(UnauthorizedException):
             self.client.list_jobs("app-1")
 
+    def test_reauth_retries_list_applications_on_unauthorized(self):
+        self.client._api = MagicMock()
+        app = Application(id="app-1", name="demo", attempts=[])
+        self.client._api.list_applications.side_effect = [
+            UnauthorizedException(status=401),
+            [app],
+        ]
+        reauth = MagicMock(return_value="session=fresh")
+        self.client.configure_cookies("session=stale", reauth=reauth)
+
+        result = self.client.list_applications()
+
+        self.assertEqual(result, [app])
+        reauth.assert_called_once()
+        self.assertEqual(self.client._api.api_client.cookie, "session=fresh")
+        self.assertEqual(self.client._api.list_applications.call_count, 2)
+
+    def test_reauth_retries_get_application_on_forbidden(self):
+        self.client._api = MagicMock()
+        app = Application(id="app-1", name="demo", attempts=[])
+        self.client._api.get_application.side_effect = [
+            ForbiddenException(status=403),
+            app,
+        ]
+        reauth = MagicMock(return_value="session=fresh")
+        self.client.configure_cookies("session=stale", reauth=reauth)
+
+        result = self.client.get_application("app-1")
+
+        self.assertEqual(result, app)
+        reauth.assert_called_once()
+        self.assertEqual(self.client._api.get_application.call_count, 2)
+
+    def test_get_application_404_propagates_without_recursion(self):
+        self.client._api = MagicMock()
+        self.client._api.get_application.side_effect = NotFoundException(status=404)
+
+        with self.assertRaises(NotFoundException):
+            self.client.get_application("missing-app")
+
+        self.client._api.get_application.assert_called_once()
+
+    def test_reauth_then_404_resolves_latest_attempt(self):
+        self.client._api = MagicMock()
+        self.client._api.list_jobs.side_effect = [
+            UnauthorizedException(status=401),
+            NotFoundException(status=404),
+            _make_jobs(1),
+        ]
+        self.client._api.get_application.return_value = Application(
+            id="app-1",
+            name="yarn-app",
+            attempts=[
+                ApplicationAttempt(attempt_id="1"),
+                ApplicationAttempt(attempt_id="2"),
+            ],
+        )
+        reauth = MagicMock(return_value="session=fresh")
+        self.client.configure_cookies("session=stale", reauth=reauth)
+
+        result = self.client.list_jobs("app-1")
+
+        self.assertEqual(len(result), 1)
+        reauth.assert_called_once()
+        self.assertEqual(
+            self.client._api.list_jobs.call_args_list[-1].args[0], "app-1/2"
+        )
+
 
 class TestRetries(unittest.TestCase):
     """A History Server read that timed out is not retried (#233)."""
