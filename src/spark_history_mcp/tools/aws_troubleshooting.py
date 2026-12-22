@@ -9,7 +9,7 @@ import json
 import logging
 from collections.abc import Generator
 from importlib.metadata import version as pkg_version
-from typing import Any, Dict
+from typing import Any, Dict, Literal
 
 import anyio
 import boto3
@@ -24,6 +24,8 @@ from mcp.types import ToolAnnotations
 from spark_history_mcp.core.app import tool
 
 logger = logging.getLogger(__name__)
+
+PlatformType = Literal["EMR_EC2", "EMR_SERVERLESS"]
 
 # Distribution name differs from package name (spark_history_mcp), must be hardcoded
 _PKG_NAME = "mcp-apache-spark-history-server"
@@ -113,7 +115,7 @@ def register_troubleshooting_tools(region: str):
 
     @tool(annotations=ToolAnnotations(readOnlyHint=True))
     async def aws_analyze_spark_workload(
-        platform_type: str,
+        platform_type: PlatformType,
         platform_params: Dict[str, str],
     ) -> Dict[str, Any]:
         """Analyze a failed or slow Spark workload to identify root cause.
@@ -142,7 +144,7 @@ def register_troubleshooting_tools(region: str):
 
     @tool(annotations=ToolAnnotations(readOnlyHint=True))
     async def aws_spark_code_recommendation(
-        platform_type: str,
+        platform_type: PlatformType,
         platform_params: Dict[str, str],
     ) -> Dict[str, Any]:
         """Get code fix recommendations for a failed Spark workload.

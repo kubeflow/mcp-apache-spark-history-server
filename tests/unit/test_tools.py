@@ -2513,3 +2513,41 @@ class TestShortenErrorMessage(unittest.TestCase):
         self.assertLessEqual(len(short), _ERROR_MESSAGE_LIMIT + len("\n...\n"))
         self.assertTrue(short.startswith("line 0: "))
         self.assertTrue(short.endswith("\n...\nCaused by: root cause"))
+
+
+class TestListStagesQuantiles(unittest.TestCase):
+    @patch("spark_history_mcp.tools.tools.get_client_or_default")
+    def test_list_stages_forwards_custom_quantiles(self, mock_get_client):
+        mock_client = MagicMock()
+        mock_client.list_stages.return_value = []
+        mock_get_client.return_value = mock_client
+
+        list_stages(
+            "app-1",
+            with_summaries=True,
+            quantiles="0.5,0.95",
+            ctx=MagicMock(),
+        )
+
+        mock_client.list_stages.assert_called_once_with(
+            app_id="app-1",
+            status=None,
+            with_summaries=True,
+            app_attempt_id=None,
+            quantiles="0.5,0.95",
+        )
+
+    @patch("spark_history_mcp.tools.tools.get_client_or_default")
+    def test_list_stages_omits_quantiles_when_unset(self, mock_get_client):
+        mock_client = MagicMock()
+        mock_client.list_stages.return_value = []
+        mock_get_client.return_value = mock_client
+
+        list_stages("app-1", with_summaries=True, ctx=MagicMock())
+
+        mock_client.list_stages.assert_called_once_with(
+            app_id="app-1",
+            status=None,
+            with_summaries=True,
+            app_attempt_id=None,
+        )
