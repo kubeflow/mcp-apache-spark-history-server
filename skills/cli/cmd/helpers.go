@@ -2,6 +2,8 @@ package cmd
 
 import (
 	"fmt"
+	"slices"
+	"strings"
 	"time"
 
 	"github.com/kubeflow/mcp-apache-spark-history-server/skills/cli/client"
@@ -73,4 +75,18 @@ func newClient(opts ...util.Option) (client.ClientWithResponsesInterface, error)
 		opts = []util.Option{util.WithTimeout(timeout), util.WithServer(serverName)}
 	}
 	return util.NewSHSClient(configPath, opts...)
+}
+
+func validateLimit(limit int) error {
+	if limit < 0 {
+		return fmt.Errorf("invalid --limit %d: must be >= 0 (0 for all)", limit)
+	}
+	return nil
+}
+
+func validateSortBy(sortBy string, allowed ...string) error {
+	if sortBy == "" || slices.Contains(allowed, sortBy) {
+		return nil
+	}
+	return fmt.Errorf("invalid --sort %q: expected one of %s", sortBy, strings.Join(allowed, ", "))
 }
