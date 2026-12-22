@@ -1117,6 +1117,8 @@ def get_executor_summary(
 
     Retrieves all executors (active and inactive) and calculates summary statistics
     including memory usage, disk usage, task counts, and performance metrics.
+    The totals include the driver, but the executor counts leave it out unless
+    the application ran in local mode.
 
     Args:
         app_id: The Spark application ID
@@ -1397,9 +1399,12 @@ def _calculate_executor_metrics(executors):
             metrics.used_off_heap_storage_memory or 0
         )
 
+    # In local mode the driver is the only entry and runs the tasks itself.
+    counted = [e for e in executors if e.id != "driver"] or executors
+
     return {
-        "total_executors": len(executors),
-        "active_executors": sum(1 for e in executors if e.is_active),
+        "total_executors": len(counted),
+        "active_executors": sum(1 for e in counted if e.is_active),
         "memory_used": sum(memory_used(e) for e in executors),
         "disk_used": sum(e.disk_used or 0 for e in executors),
         "completed_tasks": sum(e.completed_tasks or 0 for e in executors),
