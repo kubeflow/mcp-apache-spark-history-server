@@ -219,6 +219,10 @@ class SparkRestClient:
 
     @staticmethod
     def _paginate(items: List, offset: int, length: Optional[int]) -> List:
+        if offset < 0:
+            raise ValueError("offset must be non-negative")
+        if length is not None and length < 0:
+            raise ValueError("length must be non-negative")
         if length is not None:
             return items[offset : offset + length]
         return items[offset:] if offset else items
@@ -501,6 +505,10 @@ class SparkRestClient:
         length: int = 20,
     ) -> List[SQLExecution]:
         """List SQL executions for an application (pagination is server-side)."""
+        if offset < 0:
+            raise ValueError("offset must be non-negative")
+        if length < 0:
+            raise ValueError("length must be non-negative")
         app_path = self._app_path(app_id, app_attempt_id)
         return self._invoke(
             self._api.list_sql_executions,

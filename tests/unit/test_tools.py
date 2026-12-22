@@ -46,6 +46,7 @@ from spark_history_mcp.tools.tools import (
     list_stage_task_failures,
     list_stage_tasks,
     list_stages,
+    truncate_plan_description,
 )
 
 
@@ -2513,3 +2514,30 @@ class TestShortenErrorMessage(unittest.TestCase):
         self.assertLessEqual(len(short), _ERROR_MESSAGE_LIMIT + len("\n...\n"))
         self.assertTrue(short.startswith("line 0: "))
         self.assertTrue(short.endswith("\n...\nCaused by: root cause"))
+
+
+class TestNumericParameterValidation(unittest.TestCase):
+    def setUp(self):
+        self.mock_ctx = MagicMock()
+        self.mock_ctx.request_context.lifespan_context.clients = {"local": MagicMock()}
+
+    def test_list_applications_rejects_negative_limit(self):
+        with self.assertRaises(ValueError):
+            list_applications(limit=-1, ctx=self.mock_ctx)
+
+    def test_truncate_plan_description_rejects_non_positive_max_length(self):
+        for bad in (0, -5):
+            with self.subTest(max_length=bad), self.assertRaises(ValueError):
+                truncate_plan_description("plan text", bad)
+
+    def test_get_sql_execution_rejects_non_positive_plan_max_length(self):
+        for bad in (0, -10):
+            with self.subTest(plan_max_length=bad), self.assertRaises(ValueError):
+                get_sql_execution(
+                    "app-1", execution_id=1, plan_max_length=bad, ctx=self.mock_ctx
+                )
+
+    def test_get_job_bottlenecks_rejects_non_positive_top_n(self):
+        for bad in (0, -1):
+            with self.subTest(top_n=bad), self.assertRaises(ValueError):
+                get_job_bottlenecks("app-1", top_n=bad, ctx=self.mock_ctx)
