@@ -138,6 +138,8 @@ class EMRPersistentUIClient:
             }
         )
 
+        # Clear stale cookies from any prior session so re-auth only keeps fresh ones.
+        self.session.cookies.clear()
         with _log_errors("establish HTTP session"):
             response = self.session.get(
                 self.presigned_url, timeout=self.timeout, allow_redirects=True
