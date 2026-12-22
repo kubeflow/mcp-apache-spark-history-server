@@ -6,6 +6,10 @@ from unittest.mock import MagicMock, patch
 import yaml
 
 from spark_history_mcp.api.spark_client import SparkRestClient
+from spark_history_mcp.api_client.exceptions import (
+    NotFoundException,
+    ServiceException,
+)
 from spark_history_mcp.api_client.models.application import Application
 from spark_history_mcp.api_client.models.application_attempt import ApplicationAttempt
 from spark_history_mcp.api_client.models.environment import Environment
@@ -368,6 +372,36 @@ class TestTools(unittest.TestCase):
             attempt_id=0,
             app_attempt_id=None,
         )
+
+    @patch("spark_history_mcp.tools.tools.get_client_or_default")
+    def test_get_stage_with_summaries_when_no_task_succeeded(self, mock_get_client):
+        """A stage without a task summary is returned without distributions"""
+        mock_client = MagicMock()
+        stage = StageData(stage_id=1, attempt_id=0, status="FAILED")
+        mock_client.list_stage_attempts.return_value = [stage]
+        mock_client.get_stage_task_summary.side_effect = NotFoundException(
+            status=404, reason="Not Found"
+        )
+        mock_get_client.return_value = mock_client
+
+        result = get_stage(
+            "app-123", stage_id=1, with_summaries=True, ctx=self.mock_ctx
+        )
+
+        self.assertEqual(result.status, "FAILED")
+        self.assertIsNone(result.task_metrics_distributions)
+
+    @patch("spark_history_mcp.tools.tools.get_client_or_default")
+    def test_get_stage_with_summaries_raises_other_errors(self, mock_get_client):
+        """Only a missing task summary is ignored, not a server error"""
+        mock_client = MagicMock()
+        stage = StageData(stage_id=1, attempt_id=0, status="FAILED")
+        mock_client.list_stage_attempts.return_value = [stage]
+        mock_client.get_stage_task_summary.side_effect = ServiceException(status=500)
+        mock_get_client.return_value = mock_client
+
+        with self.assertRaises(ServiceException):
+            get_stage("app-123", stage_id=1, with_summaries=True, ctx=self.mock_ctx)
 
     @patch("spark_history_mcp.tools.tools.get_client_or_default")
     def test_get_stage_no_stages_found(self, mock_get_client):
