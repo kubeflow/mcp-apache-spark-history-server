@@ -67,6 +67,7 @@ func newSetupConfigCmd() *cobra.Command {
 // missing comment on a new field is harmless, whereas a missing field in a
 // hardcoded template is a silent bug.
 func sampleConfig() ([]byte, error) {
+	verifyTrue := true
 	cfg := config.Config{
 		Servers: map[string]config.Server{
 			"local": {
@@ -75,7 +76,7 @@ func sampleConfig() ([]byte, error) {
 			},
 			"production": {
 				URL:       "https://spark-history.example.com",
-				VerifySSL: true,
+				VerifySSL: &verifyTrue,
 				Auth: &config.Auth{
 					Token: "your-token-here",
 				},
