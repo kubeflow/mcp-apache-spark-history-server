@@ -383,3 +383,14 @@ func TestJSONOutput(t *testing.T) {
 		})
 	}
 }
+
+func TestEnvironmentSection(t *testing.T) {
+	var env map[string]json.RawMessage
+	out := shs(t, "env", "-a", fix.App1.ID, "--section", "resource-profiles", "-o", "json")
+	if err := json.Unmarshal([]byte(out), &env); err != nil {
+		t.Fatalf("invalid JSON: %v\n%s", err, out)
+	}
+	if _, ok := env["resourceProfiles"]; !ok || len(env) != 1 {
+		t.Errorf("want only resourceProfiles, got:\n%s", out)
+	}
+}
