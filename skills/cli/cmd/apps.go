@@ -53,8 +53,17 @@ func newAppsCmd() *cobra.Command {
 				}
 				return listAttempts(cmd)
 			}
+			if err := validateLimit(limit); err != nil {
+				return err
+			}
 			if allServers {
+				if err := validateSortBy(sortBy, "server", "name", "id", "date", "duration"); err != nil {
+					return err
+				}
 				return listAppsAllServers(cmd, status, limit, sortBy, desc)
+			}
+			if err := validateSortBy(sortBy, "name", "id", "date", "duration"); err != nil {
+				return err
 			}
 			params := &client.ListApplicationsParams{}
 			if status != "" {
