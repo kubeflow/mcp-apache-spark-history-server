@@ -7,6 +7,7 @@ from typing import Any, Dict, List, Literal, Optional, Union, get_args
 from mcp.server.mcpserver import Context
 from mcp.types import ToolAnnotations
 
+from spark_history_mcp.api_client.exceptions import NotFoundException
 from spark_history_mcp.api_client.models.application import Application
 from spark_history_mcp.api_client.models.environment import Environment
 from spark_history_mcp.api_client.models.executor import Executor
@@ -599,6 +600,7 @@ def get_stage(
         attempt_id: Optional stage attempt ID (if not provided, returns the latest attempt)
         server: Optional server name to use (uses default if not specified)
         with_summaries: Whether to include task metric distributions for the stage
+            (left empty when no task of the stage succeeded)
         quantiles: Optional comma-separated quantiles for the task metric
             distributions (only used when with_summaries is set; server default if omitted)
         app_attempt_id: Optional YARN application attempt ID (latest if omitted)
@@ -645,14 +647,18 @@ def get_stage(
         not hasattr(stage_data, "task_metrics_distributions")
         or stage_data.task_metrics_distributions is None
     ):
-        task_summary = client.get_stage_task_summary(
-            app_id=app_id,
-            stage_id=stage_id,
-            attempt_id=stage_data.attempt_id,
-            app_attempt_id=app_attempt_id,
-            **summary_kwargs,
-        )
-        stage_data.task_metrics_distributions = task_summary
+        try:
+            stage_data.task_metrics_distributions = client.get_stage_task_summary(
+                app_id=app_id,
+                stage_id=stage_id,
+                attempt_id=stage_data.attempt_id,
+                app_attempt_id=app_attempt_id,
+                **summary_kwargs,
+            )
+        except NotFoundException:
+            # Spark summarizes successful tasks only and answers 404 when there
+            # are none, e.g. for a stage whose tasks all failed.
+            pass
 
     return stage_data
 
