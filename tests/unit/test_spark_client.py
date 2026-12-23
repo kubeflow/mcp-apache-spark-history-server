@@ -531,6 +531,19 @@ class TestRetries(unittest.TestCase):
                 conn.close()
         self.assertEqual(len(accepted), 1)
 
+    def test_paginate_rejects_negative_offset_or_length(self):
+        with self.assertRaises(ValueError):
+            SparkRestClient._paginate([1, 2, 3], offset=-1, length=None)
+        with self.assertRaises(ValueError):
+            SparkRestClient._paginate([1, 2, 3], offset=0, length=-1)
+
+    def test_get_sql_list_rejects_negative_offset_or_length(self):
+        client = SparkRestClient(ServerConfig(url="http://localhost:18080"))
+        with self.assertRaises(ValueError):
+            client.get_sql_list("app-1", offset=-1)
+        with self.assertRaises(ValueError):
+            client.get_sql_list("app-1", length=-1)
+
 
 if __name__ == "__main__":
     unittest.main()
