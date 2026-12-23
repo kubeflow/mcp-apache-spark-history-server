@@ -108,7 +108,10 @@ config:
     # staging:
     #   url: "http://staging-spark-history:18080"
     # production:
-    #   url: "http://prod-spark-history:18080"
+    #   url: "https://prod-spark-history:18480"
+    #   # Any other server setting from docs/configuration.md, for example:
+    #   ssl_ca_cert: "/etc/ssl/custom-ca/ca-bundle.pem"
+    #   timeout: 60
 
 # Authentication configuration
 auth:

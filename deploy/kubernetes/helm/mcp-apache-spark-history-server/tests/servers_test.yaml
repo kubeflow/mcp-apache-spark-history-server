@@ -1,0 +1,25 @@
+suite: Spark History Server settings
+templates:
+  - configmap.yaml
+
+tests:
+  - it: passes server settings other than url, default and auth to the config file
+    set:
+      config.servers.production:
+        url: "https://prod-spark-history:18480"
+        verify_ssl: false
+        ssl_ca_cert: /etc/ssl/custom-ca/ca-bundle.pem
+        timeout: 60
+        use_proxy: true
+    asserts:
+      - matchRegex:
+          path: data["config.yaml"]
+          pattern: "(?m)^  production:\\n    url: \"https://prod-spark-history:18480\"\\n    ssl_ca_cert: /etc/ssl/custom-ca/ca-bundle\\.pem\\n    timeout: 60\\n    use_proxy: true\\n    verify_ssl: false$"
+
+  - it: renders url, default and auth once
+    set:
+      config.servers.default.auth.username: inline-user
+    asserts:
+      - matchRegex:
+          path: data["config.yaml"]
+          pattern: "(?m)^  default:\\n    default: true\\n    url: \"http://spark-history-server:18080\"\\n    auth:\\n      username: inline-user\\n?\\z"
