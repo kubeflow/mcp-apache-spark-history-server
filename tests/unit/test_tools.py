@@ -474,6 +474,27 @@ class TestTools(unittest.TestCase):
         self.assertEqual(result["memory_used"], 7)
         self.assertEqual(result["disk_used"], 11)
 
+    def test_calculate_executor_metrics_does_not_count_driver(self):
+        """The driver's metrics are summed, but it is not one of the executors"""
+        result = _calculate_executor_metrics(
+            [
+                Executor(id="driver", isActive=True, totalGCTime=5),
+                Executor(id="1", isActive=True, totalGCTime=10),
+                Executor(id="2", isActive=False, totalGCTime=20),
+            ]
+        )
+
+        self.assertEqual(result["total_executors"], 2)
+        self.assertEqual(result["active_executors"], 1)
+        self.assertEqual(result["total_gc_time"], 35)
+
+    def test_calculate_executor_metrics_counts_driver_in_local_mode(self):
+        """In local mode the driver runs the tasks, so it is the one executor"""
+        result = _calculate_executor_metrics([Executor(id="driver", isActive=True)])
+
+        self.assertEqual(result["total_executors"], 1)
+        self.assertEqual(result["active_executors"], 1)
+
     def test_calculate_executor_metrics_handles_none_numeric_fields(self):
         """Test executor summary handles executors with None numeric fields."""
         sparse_executor = MagicMock()
