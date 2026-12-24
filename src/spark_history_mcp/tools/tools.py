@@ -426,6 +426,9 @@ def list_applications(
         List of Application objects for all applications
     """
 
+    if limit is not None and limit < 0:
+        raise ValueError("limit must be non-negative")
+
     if app_id:
         client = get_client_or_default(ctx, server, app_id)
         return [client.get_application(app_id)]
@@ -1663,6 +1666,8 @@ def truncate_plan_description(plan_desc: str, max_length: int) -> str:
     Returns:
         Truncated plan description with indicator if truncated
     """
+    if max_length <= 0:
+        raise ValueError("max_length must be positive")
     if not plan_desc or len(plan_desc) <= max_length:
         return plan_desc
 
@@ -1844,6 +1849,9 @@ def get_sql_execution(
     Returns:
         SqlExecutionDetail with the header and any requested sections
     """
+    if plan_max_length is not None and plan_max_length <= 0:
+        raise ValueError("plan_max_length must be positive")
+
     client = get_client_or_default(ctx, server, app_id)
 
     # Resolve whether to include the plan. Explicit arg wins; otherwise fall
@@ -2134,8 +2142,8 @@ def get_job_bottlenecks(
     Returns:
         Dictionary containing identified bottlenecks and recommendations
     """
-    if top_n < 0:
-        raise ValueError("top_n must be non-negative")
+    if top_n <= 0:
+        raise ValueError("top_n must be positive")
 
     client = get_client_or_default(ctx, server, app_id)
 

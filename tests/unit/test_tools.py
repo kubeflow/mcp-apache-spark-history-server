@@ -46,6 +46,7 @@ from spark_history_mcp.tools.tools import (
     list_stage_task_failures,
     list_stage_tasks,
     list_stages,
+    truncate_plan_description,
 )
 
 
@@ -1417,7 +1418,7 @@ class TestTools(unittest.TestCase):
 
     @patch("spark_history_mcp.tools.tools.get_client_or_default")
     def test_get_job_bottlenecks_top_n(self, mock_get_client):
-        """top_n limits each list to the slowest, and may not be negative"""
+        """top_n limits each list to the slowest"""
         mock_get_client.return_value = client = MagicMock()
         client.list_all_executors.return_value = []
         jobs = [self._mk_job(i, "SUCCEEDED", []) for i in range(3)]
@@ -1432,9 +1433,6 @@ class TestTools(unittest.TestCase):
         ]
         self.assertEqual([j["job_id"] for j in found["slowest_jobs"]], [1, 2])
         self.assertEqual(len(found["slowest_stages"]), 2)
-
-        with self.assertRaisesRegex(ValueError, "top_n must be non-negative"):
-            get_job_bottlenecks("app-1", top_n=-1, ctx=self.mock_ctx)
 
     @patch("spark_history_mcp.tools.tools.get_client_or_default")
     def test_get_resource_usage_timeline_says_when_stages_are_missing(
@@ -2709,3 +2707,30 @@ class TestShortenErrorMessage(unittest.TestCase):
         self.assertLessEqual(len(short), _ERROR_MESSAGE_LIMIT + len("\n...\n"))
         self.assertTrue(short.startswith("line 0: "))
         self.assertTrue(short.endswith("\n...\nCaused by: root cause"))
+
+
+class TestNumericParameterValidation(unittest.TestCase):
+    def setUp(self):
+        self.mock_ctx = MagicMock()
+        self.mock_ctx.request_context.lifespan_context.clients = {"local": MagicMock()}
+
+    def test_list_applications_rejects_negative_limit(self):
+        with self.assertRaises(ValueError):
+            list_applications(limit=-1, ctx=self.mock_ctx)
+
+    def test_truncate_plan_description_rejects_non_positive_max_length(self):
+        for bad in (0, -5):
+            with self.subTest(max_length=bad), self.assertRaises(ValueError):
+                truncate_plan_description("plan text", bad)
+
+    def test_get_sql_execution_rejects_non_positive_plan_max_length(self):
+        for bad in (0, -10):
+            with self.subTest(plan_max_length=bad), self.assertRaises(ValueError):
+                get_sql_execution(
+                    "app-1", execution_id=1, plan_max_length=bad, ctx=self.mock_ctx
+                )
+
+    def test_get_job_bottlenecks_rejects_non_positive_top_n(self):
+        for bad in (0, -1):
+            with self.subTest(top_n=bad), self.assertRaises(ValueError):
+                get_job_bottlenecks("app-1", top_n=bad, ctx=self.mock_ctx)
