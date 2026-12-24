@@ -883,9 +883,9 @@ async def test_get_environment_invalid_section():
             "get_environment", {"app_id": app1_id, "section": "invalid"}
         )
         assert result.is_error
-        assert result.content[0].text.startswith(
-            "Error executing tool get_environment: invalid section 'invalid'"
-        )
+        text = result.content[0].text
+        assert "section" in text
+        assert "spark_properties" in text
 
 
 # ---------------------------------------------------------------------------
