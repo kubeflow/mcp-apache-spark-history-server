@@ -1,5 +1,5 @@
 import unittest
-from datetime import datetime, timedelta
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from unittest.mock import MagicMock, patch
 
@@ -152,14 +152,14 @@ class TestTools(unittest.TestCase):
 
     @patch("spark_history_mcp.tools.tools.get_client_or_default")
     def test_list_jobs_sort_by_duration(self, mock_get_client):
-        """sort_by='duration' with length returns the N slowest (running jobs last)"""
+        """sort_by='duration' with length returns the N slowest (running jobs count time so far)"""
         mock_client = MagicMock()
 
         job1 = MagicMock(spec=Job)
         job1.job_id = 1
         job1.status = "RUNNING"
         job1.submission_time = datetime.now() - timedelta(minutes=10)
-        job1.completion_time = None  # no duration -> sorts last
+        job1.completion_time = None  # running for 10 min -> slowest
 
         job2 = MagicMock(spec=Job)
         job2.job_id = 2
@@ -178,7 +178,7 @@ class TestTools(unittest.TestCase):
 
         result = list_jobs("app-123", sort_by="duration", length=2, ctx=self.mock_ctx)
 
-        self.assertEqual([j.job_id for j in result], [3, 2])
+        self.assertEqual([j.job_id for j in result], [1, 3])
         # When sorting, the full set is fetched (no server-side pagination).
         mock_client.list_jobs.assert_called_once_with(
             app_id="app-123", status=None, app_attempt_id=None
@@ -874,6 +874,27 @@ class TestTools(unittest.TestCase):
             with_summaries=False,
             app_attempt_id=None,
         )
+
+    @patch("spark_history_mcp.tools.tools.get_client_or_default")
+    def test_list_stages_sort_by_duration_counts_active_stage_so_far(
+        self, mock_get_client
+    ):
+        """An active stage with no completion time sorts by its time so far"""
+        started = (datetime.now(timezone.utc) - timedelta(minutes=10)).strftime(
+            "%Y-%m-%dT%H:%M:%S.000GMT"
+        )
+        mock_client = MagicMock()
+        mock_client.list_stages.return_value = [
+            self._stage(1, comp="2025-08-05T00:00:02.000GMT"),  # 2s
+            self._stage(2, status="ACTIVE", sub=started, comp=None),  # ~10 min
+            self._stage(3, comp="2025-08-05T00:00:05.000GMT"),  # 5s
+            self._stage(4, status="PENDING", sub=None, comp=None),  # not started
+        ]
+        mock_get_client.return_value = mock_client
+
+        result = list_stages("app-123", sort_by="duration", ctx=self.mock_ctx)
+
+        self.assertEqual([s.stage_id for s in result], [2, 3, 1, 4])
 
     @patch("spark_history_mcp.tools.tools.get_client_or_default")
     def test_list_stages_sort_by_failed_tasks(self, mock_get_client):
@@ -2475,6 +2496,55 @@ class TestTools(unittest.TestCase):
         mock_client.list_all_executors.assert_called_once_with(
             app_id="app-1", app_attempt_id="2"
         )
+
+    @patch("spark_history_mcp.tools.tools.get_client_or_default")
+    def test_get_job_bottlenecks_ranks_running_stage_and_job_first(
+        self, mock_get_client
+    ):
+        """A stage and job that are still running show their time so far (#314)"""
+        started = (datetime.now(timezone.utc) - timedelta(minutes=10)).strftime(
+            "%Y-%m-%dT%H:%M:%S.000GMT"
+        )
+        stages = []
+        for stage_id, seconds in ((0, 1), (1, 2), (2, 3)):
+            stages.append(
+                self._stage(stage_id, comp=f"2025-08-05T00:00:0{seconds}.000GMT")
+            )
+        stages.append(self._stage(3, status="ACTIVE", sub=started, comp=None))
+        for stage in stages:
+            stage.attempt_id = 0
+            stage.name = f"count at <stdin>:{stage.stage_id}"
+            stage.num_tasks = 2
+            stage.memory_bytes_spilled = 0
+        jobs = []
+        for stage in stages:
+            job = MagicMock(spec=Job)
+            job.job_id = stage.stage_id
+            job.name = stage.name
+            job.status = "RUNNING" if stage.status == "ACTIVE" else "SUCCEEDED"
+            job.submission_time = stage.submission_time
+            job.completion_time = stage.completion_time
+            job.num_failed_tasks = 0
+            jobs.append(job)
+        mock_client = MagicMock()
+        mock_client.list_stages.return_value = stages
+        mock_client.list_jobs.return_value = jobs
+        mock_client.list_all_executors.return_value = []
+        mock_get_client.return_value = mock_client
+
+        result = get_job_bottlenecks("app-1", top_n=3, ctx=self.mock_ctx)
+
+        slowest_stages = result["performance_bottlenecks"]["slowest_stages"]
+        slowest_jobs = result["performance_bottlenecks"]["slowest_jobs"]
+        self.assertEqual([s["stage_id"] for s in slowest_stages], [3, 2, 1])
+        self.assertEqual([j["job_id"] for j in slowest_jobs], [3, 2, 1])
+        self.assertEqual(slowest_stages[0]["status"], "ACTIVE")
+        self.assertEqual(slowest_jobs[0]["status"], "RUNNING")
+        for entry in (slowest_stages[0], slowest_jobs[0]):
+            self.assertGreaterEqual(entry["duration_seconds"], 600)
+            self.assertLess(entry["duration_seconds"], 660)
+        self.assertEqual(slowest_stages[1]["duration_seconds"], 3)
+        self.assertEqual(slowest_stages[1]["status"], "COMPLETE")
 
     @patch("spark_history_mcp.tools.tools.get_client_or_default")
     def test_get_resource_usage_timeline_forwards_app_attempt_id(self, mock_get_client):
