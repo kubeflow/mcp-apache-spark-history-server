@@ -1417,6 +1417,15 @@ class TestTools(unittest.TestCase):
             self.assertNotIn("warning", result)
 
     @patch("spark_history_mcp.tools.tools.get_client_or_default")
+    def test_get_job_bottlenecks_ignores_entries_without_an_id(self, mock_get_client):
+        """An entry without a usable ID neither fails the tool nor counts as found"""
+        result = self._bottlenecks(mock_get_client, [None, 2, 0], [None, -1, 1])
+        self.assertIn("did not return 1 job and 1 stage, so", result["warning"])
+
+        result = self._bottlenecks(mock_get_client, [None], [None])
+        self.assertNotIn("warning", result)
+
+    @patch("spark_history_mcp.tools.tools.get_client_or_default")
     def test_get_job_bottlenecks_top_n(self, mock_get_client):
         """top_n limits each list to the slowest"""
         mock_get_client.return_value = client = MagicMock()

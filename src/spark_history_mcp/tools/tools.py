@@ -193,10 +193,18 @@ def _missing_data_warning(missing_jobs: int, missing_stages: int = 0) -> Optiona
     )
 
 
-def _count_missing(ids: Iterable[int]) -> int:
+def _count_missing(ids: Iterable[Optional[int]]) -> int:
     """Count the IDs below the highest one that are absent; Spark numbers from 0."""
-    found = set(ids)
-    return max(found) + 1 - len(found) if found else 0
+    found: set[int] = set()
+    for item_id in ids:
+        if item_id is not None and item_id >= 0:
+            found.add(item_id)
+
+    if not found:
+        return 0
+
+    expected_count = max(found) + 1
+    return expected_count - len(found)
 
 
 def _aggregate_stages(
