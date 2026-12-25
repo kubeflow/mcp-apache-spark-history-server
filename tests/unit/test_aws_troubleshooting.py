@@ -359,4 +359,9 @@ class TestAutoDetect:
 
         from spark_history_mcp.tools.aws_troubleshooting import PlatformType
 
-        assert get_args(PlatformType) == ("EMR_EC2", "EMR_SERVERLESS")
+        assert get_args(PlatformType) == (
+            "GLUE",
+            "EMR_EC2",
+            "EMR_SERVERLESS",
+            "EMR_EKS",
+        )

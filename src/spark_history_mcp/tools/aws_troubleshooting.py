@@ -25,7 +25,7 @@ from spark_history_mcp.core.app import tool
 
 logger = logging.getLogger(__name__)
 
-PlatformType = Literal["EMR_EC2", "EMR_SERVERLESS"]
+PlatformType = Literal["GLUE", "EMR_EC2", "EMR_SERVERLESS", "EMR_EKS"]
 
 # Distribution name differs from package name (spark_history_mcp), must be hardcoded
 _PKG_NAME = "mcp-apache-spark-history-server"
@@ -124,10 +124,11 @@ def register_troubleshooting_tools(region: str):
         root cause analysis of Spark applications.
 
         Args:
-            platform_type: One of EMR_EC2 or EMR_SERVERLESS
-            platform_params: Platform-specific parameters. For EMR_EC2:
-                cluster_id and step_id. For EMR_SERVERLESS: application_id
-                and job_run_id.
+            platform_type: One of GLUE, EMR_EC2, EMR_SERVERLESS, or EMR_EKS
+            platform_params: Platform-specific parameters. For GLUE:
+                job_name and job_run_id. For EMR_EC2: cluster_id and step_id.
+                For EMR_SERVERLESS: application_id and job_run_id. For EMR_EKS:
+                virtual_cluster_id and job_run_id.
 
         Returns:
             Analysis result with root cause, recommendations, and next actions.
@@ -153,10 +154,11 @@ def register_troubleshooting_tools(region: str):
         tool to get specific code changes that address the identified issue.
 
         Args:
-            platform_type: One of EMR_EC2 or EMR_SERVERLESS
-            platform_params: Platform-specific parameters. For EMR_EC2:
-                cluster_id and step_id. For EMR_SERVERLESS: application_id
-                and job_run_id.
+            platform_type: One of GLUE, EMR_EC2, EMR_SERVERLESS, or EMR_EKS
+            platform_params: Platform-specific parameters. For GLUE:
+                job_name and job_run_id. For EMR_EC2: cluster_id and step_id.
+                For EMR_SERVERLESS: application_id and job_run_id. For EMR_EKS:
+                virtual_cluster_id and job_run_id.
 
         Returns:
             Code recommendation with suggested fixes.

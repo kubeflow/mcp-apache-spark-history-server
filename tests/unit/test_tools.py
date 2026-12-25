@@ -2637,6 +2637,26 @@ class TestListStagesQuantiles(unittest.TestCase):
             app_attempt_id=None,
         )
 
+    @patch("spark_history_mcp.tools.tools.get_client_or_default")
+    def test_list_stages_skips_quantiles_without_summaries(self, mock_get_client):
+        mock_client = MagicMock()
+        mock_client.list_stages.return_value = []
+        mock_get_client.return_value = mock_client
+
+        list_stages(
+            "app-1",
+            with_summaries=False,
+            quantiles="0.5,0.95",
+            ctx=MagicMock(),
+        )
+
+        mock_client.list_stages.assert_called_once_with(
+            app_id="app-1",
+            status=None,
+            with_summaries=False,
+            app_attempt_id=None,
+        )
+
 
 class TestNumericParameterValidation(unittest.TestCase):
     def setUp(self):
