@@ -523,6 +523,7 @@ def list_stages(
     status: Optional[list[str]] = None,
     sort_by: Optional[StageSortBy] = None,
     with_summaries: bool = False,
+    quantiles: Optional[str] = None,
     app_attempt_id: Optional[str] = None,
     offset: int = 0,
     length: Optional[int] = None,
@@ -547,6 +548,8 @@ def list_stages(
         sort_by: Optional ordering, all descending: "duration", "failed-tasks",
             or "id". When unset, failed stages come first, then by duration descending.
         with_summaries: Whether to include summary metrics in the response
+        quantiles: Optional comma-separated quantiles for task metric
+            distributions (only used when with_summaries is set; client default if omitted)
         app_attempt_id: Optional YARN application attempt ID (latest if omitted)
         offset: Number of stages to skip from the start (default: 0)
         length: Maximum number of stages to return (default: None, returns all)
@@ -561,11 +564,13 @@ def list_stages(
     if length is not None and length < 0:
         raise ValueError("length must be non-negative")
 
+    stage_kwargs = {"quantiles": quantiles} if with_summaries and quantiles else {}
     stages = client.list_stages(
         app_id=app_id,
         status=status,
         with_summaries=with_summaries,
         app_attempt_id=app_attempt_id,
+        **stage_kwargs,
     )
 
     stages = _sort_stages(stages, sort_by)
@@ -600,7 +605,7 @@ def get_stage(
         server: Optional server name to use (uses default if not specified)
         with_summaries: Whether to include task metric distributions for the stage
         quantiles: Optional comma-separated quantiles for the task metric
-            distributions (only used when with_summaries is set; server default if omitted)
+            distributions (only used when with_summaries is set; client default if omitted)
         app_attempt_id: Optional YARN application attempt ID (latest if omitted)
 
     Returns:
