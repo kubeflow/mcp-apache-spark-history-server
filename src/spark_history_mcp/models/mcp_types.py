@@ -94,6 +94,7 @@ class SqlExecutionDetail(BaseModel):
     jobs: Optional[List[SqlJobSummary]] = None
     stage_metrics: Optional[StageMetricsAggregation] = Field(None, alias="stageMetrics")
     stages: Optional[List[SqlStageSummary]] = None
+    warning: Optional[str] = None
 
     model_config = ConfigDict(populate_by_name=True)
 
@@ -115,6 +116,7 @@ class SqlCompareSide(BaseModel):
     shuffle_write_bytes: int = Field(0, alias="shuffleWriteBytes")
     disk_bytes_spilled: int = Field(0, alias="diskBytesSpilled")
     jvm_gc_time: int = Field(0, alias="jvmGcTime")
+    warning: Optional[str] = None
 
     model_config = ConfigDict(populate_by_name=True)
 

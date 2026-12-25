@@ -2,7 +2,7 @@ import heapq
 import logging
 import re
 from datetime import datetime
-from typing import Any, Dict, List, Literal, Optional, Union, get_args
+from typing import Any, Dict, Iterable, List, Literal, Optional, Union, get_args
 
 from mcp.server.mcpserver import Context
 from mcp.types import ToolAnnotations
@@ -174,6 +174,37 @@ def _stage_ids_from_jobs(jobs: List[Job]) -> set:
         if job.stage_ids:
             stage_ids.update(job.stage_ids)
     return stage_ids
+
+
+def _missing_data_warning(missing_jobs: int, missing_stages: int = 0) -> Optional[str]:
+    """Say what the History Server left out, or None when nothing is missing."""
+    missing = [
+        f"{count} {kind}{'s' if count > 1 else ''}"
+        for count, kind in ((missing_jobs, "job"), (missing_stages, "stage"))
+        if count > 0
+    ]
+    if not missing:
+        return None
+    return (
+        f"The Spark History Server did not return {' and '.join(missing)}, so this "
+        "result is incomplete. The usual cause is its limit on how many it keeps "
+        "(spark.ui.retainedJobs and spark.ui.retainedStages, 1000 each by default), "
+        "which drops the oldest ones."
+    )
+
+
+def _count_missing(ids: Iterable[Optional[int]]) -> int:
+    """Count the IDs below the highest one that are absent; Spark numbers from 0."""
+    found: set[int] = set()
+    for item_id in ids:
+        if item_id is not None and item_id >= 0:
+            found.add(item_id)
+
+    if not found:
+        return 0
+
+    expected_count = max(found) + 1
+    return expected_count - len(found)
 
 
 def _aggregate_stages(
@@ -1520,6 +1551,10 @@ def compare_job_performance(
 
     job_stats1 = calc_job_stats(jobs1)
     job_stats2 = calc_job_stats(jobs2)
+    for stats, jobs in ((job_stats1, jobs1), (job_stats2, jobs2)):
+        warning = _missing_data_warning(_count_missing(j.job_id for j in jobs))
+        if warning:
+            stats["warning"] = warning
 
     comparison = {
         "applications": {
@@ -1859,6 +1894,7 @@ def get_sql_execution(
         job_ids = set(_collect_sql_job_ids(execution))
         jobs: List[Job] = []
         stage_list: List[StageData] = []
+        stage_ids: set = set()
         if job_ids:
             all_jobs = client.list_jobs(app_id=app_id, app_attempt_id=app_attempt_id)
             jobs = _default_sort_jobs([j for j in all_jobs if j.job_id in job_ids])
@@ -1875,6 +1911,10 @@ def get_sql_execution(
                         scoped.append(s)
                 stage_list = _default_sort_stages(scoped)
 
+        detail.warning = _missing_data_warning(
+            len(job_ids - {j.job_id for j in jobs}),
+            len(stage_ids - {s.stage_id for s in stage_list}),
+        )
         detail.jobs = [_sql_job_summary(j) for j in jobs]
         if include_aggregated_metrics:
             detail.stage_metrics = _aggregate_stages(stage_list, None)
@@ -1951,6 +1991,10 @@ def compare_sql_executions(
             shuffle_write_bytes=agg.shuffle_write_bytes,
             disk_bytes_spilled=agg.disk_bytes_spilled,
             jvm_gc_time=agg.jvm_gc_time,
+            warning=_missing_data_warning(
+                len(job_ids - {j.job_id for j in jobs}),
+                len(stage_ids - {s.stage_id for s in all_stages}),
+            ),
         )
 
     comparison = SqlExecutionComparison(
@@ -2111,29 +2155,15 @@ def get_job_bottlenecks(
 
     client = get_client_or_default(ctx, server, app_id)
 
-    slowest_stages = list_stages(
-        app_id,
-        server=server,
-        sort_by="duration",
-        app_attempt_id=app_attempt_id,
-        length=top_n,
-        ctx=ctx,
-    )
+    all_stages = client.list_stages(app_id=app_id, app_attempt_id=app_attempt_id)
+    all_jobs = client.list_jobs(app_id=app_id, app_attempt_id=app_attempt_id)
 
-    slowest_jobs = list_jobs(
-        app_id,
-        server=server,
-        sort_by="duration",
-        app_attempt_id=app_attempt_id,
-        length=top_n,
-        ctx=ctx,
-    )
+    slowest_stages = _sort_stages(all_stages, "duration")
+    slowest_jobs = _sort_jobs(all_jobs, "duration")
 
     exec_summary = get_executor_summary(
         app_id, server, app_attempt_id=app_attempt_id, ctx=ctx
     )
-
-    all_stages = client.list_stages(app_id=app_id, app_attempt_id=app_attempt_id)
 
     # Identify stages with high spill
     high_spill_stages = []
@@ -2165,8 +2195,14 @@ def get_job_bottlenecks(
         else 0
     )
 
+    warning = _missing_data_warning(
+        _count_missing(job.job_id for job in all_jobs),
+        _count_missing(stage.stage_id for stage in all_stages),
+    )
+
     bottlenecks = {
         "application_id": app_id,
+        **({"warning": warning} if warning else {}),
         "performance_bottlenecks": {
             "slowest_stages": [
                 {
@@ -2364,9 +2400,14 @@ def get_resource_usage_timeline(
             }
         )
 
+    warning = _missing_data_warning(
+        0, _count_missing(stage.stage_id for stage in stages)
+    )
+
     return {
         "application_id": app_id,
         "application_name": app.name,
+        **({"warning": warning} if warning else {}),
         "summary": {
             "total_events": len(timeline_events),
             "executor_additions": len(
