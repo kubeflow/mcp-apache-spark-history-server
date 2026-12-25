@@ -114,7 +114,7 @@ class YamlConfigSettingsSource(PydanticBaseSettingsSource):
                 )
             return {}
 
-        with open(config_path, "r") as f:
+        with open(config_path, "r", encoding="utf-8") as f:
             config_data = yaml.safe_load(f)
 
         return config_data or {}

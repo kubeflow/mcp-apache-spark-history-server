@@ -128,6 +128,21 @@ class TestConfigUsesResolution:
         assert "from_user" in config.servers
         assert config.servers["from_user"].url == "http://user:18080"
 
+    def test_reads_file_as_utf8(self, monkeypatch, tmp_path):
+        # open() defaults to the locale encoding, a legacy code page on Windows.
+        path = tmp_path / "config.yaml"
+        path.write_text(
+            "# \u201cprod\u201d cluster\n"
+            "servers:\n"
+            "  \u6771\u4eac:\n"
+            "    url: http://tokyo:18080\n"
+            "    default: true\n",
+            encoding="utf-8",
+        )
+        monkeypatch.setenv("SHS_MCP_CONFIG", str(path))
+        config = Config()
+        assert config.servers["\u6771\u4eac"].url == "http://tokyo:18080"
+
     def test_defaults_when_no_file(self, monkeypatch, tmp_path):
         monkeypatch.setenv("XDG_CONFIG_HOME", str(tmp_path / "xdg"))
         config = Config()
