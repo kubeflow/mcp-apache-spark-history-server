@@ -12,6 +12,7 @@ from botocore.awsrequest import AWSRequest
 from botocore.credentials import ReadOnlyCredentials
 from mcp import MCPError
 from mcp.server.mcpserver import MCPServer
+from mcp.server.mcpserver.exceptions import ToolError
 from mcp.server.transport_security import TransportSecuritySettings
 
 from spark_history_mcp.tools import aws_troubleshooting
@@ -69,6 +70,8 @@ class FakeAwsEndpoint:
 
         @self.server.tool()
         def spark_code_recommendation(platform_type: str, platform_params: dict) -> str:
+            if platform_type == "UNSUPPORTED":
+                raise ToolError("Unsupported platform_type: UNSUPPORTED")
             return json.dumps({"recommendation": "repartition"})
 
         self.app = self.server.streamable_http_app(
@@ -206,6 +209,25 @@ class TestCallRemoteTool:
         assert any("mcp-session-id" in r.headers for r in endpoint.requests)
         for headers in (r.headers for r in endpoint.requests):
             assert headers["host"] == "sagemaker-unified-studio-mcp.eu-west-1.api.aws"
+
+    @pytest.mark.asyncio
+    async def test_remote_tool_error_keeps_message(self):
+        """A failed remote tool returns plain text, which must reach the caller."""
+        endpoint = FakeAwsEndpoint("/spark-code-recommendation/mcp", "us-east-1")
+
+        with pytest.raises(BaseException) as info:  # noqa: B017
+            await _call_with_fake(
+                endpoint,
+                "us-east-1",
+                "spark-code-recommendation",
+                "spark_code_recommendation",
+                {"platform_type": "UNSUPPORTED", "platform_params": {}},
+            )
+
+        # The fake server's task group wraps the error in an exception group.
+        (error,) = _leaf_exceptions(info.value)
+        assert isinstance(error, ToolError)
+        assert "Unsupported platform_type: UNSUPPORTED" in str(error)
 
     @pytest.mark.asyncio
     async def test_no_credentials_raises(self):
