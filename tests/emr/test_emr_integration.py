@@ -97,12 +97,6 @@ class TestEMRIntegration(unittest.TestCase):
 
         from spark_history_mcp.core.app import app_lifespan
 
-        # Skip test if asyncio is not available or running in an environment that doesn't support it
-        try:
-            asyncio.get_event_loop()
-        except (RuntimeError, ImportError):
-            self.skipTest("Asyncio event loop not available")
-
         # Mock the EMR client
         mock_emr_client = MagicMock()
         mock_session = MagicMock()
@@ -134,16 +128,7 @@ class TestEMRIntegration(unittest.TestCase):
                 self.assertIn("emr", context.clients)
                 self.assertEqual(context.default_client, context.clients["emr"])
 
-        # Run the async test
-        try:
-            asyncio.run(test_lifespan())
-        except RuntimeError as e:
-            # Handle case where event loop is already running
-            if "Event loop is running" in str(e):
-                loop = asyncio.get_event_loop()
-                loop.run_until_complete(test_lifespan())
-            else:
-                raise
+        asyncio.run(test_lifespan())
 
 
 if __name__ == "__main__":
