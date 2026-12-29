@@ -181,8 +181,9 @@ def _aggregate_stages(
 ) -> StageMetricsAggregation:
     """Aggregate stage metrics, optionally scoped to a set of stage IDs.
 
-    De-duplicates by stage ID (keeping the first attempt seen). Skipped stages
-    are left out: Spark reused their shuffle output, so none of their tasks ran.
+    Metrics are summed over every attempt, because a retry usually reruns only the
+    missing tasks; ``stage_count`` counts distinct stages. Skipped stages are left
+    out: Spark reused their shuffle output, so none of their tasks ran.
     """
     agg = StageMetricsAggregation()
     seen: set = set()
@@ -190,10 +191,9 @@ def _aggregate_stages(
         if stage.status == "SKIPPED":
             continue
         sid = stage.stage_id
-        if (stage_ids is not None and sid not in stage_ids) or sid in seen:
+        if stage_ids is not None and sid not in stage_ids:
             continue
         seen.add(sid)
-        agg.stage_count += 1
         agg.tasks += stage.num_tasks or 0
         agg.duration += _duration_ms(stage.submission_time, stage.completion_time)
         agg.input_bytes += stage.input_bytes or 0
@@ -201,6 +201,7 @@ def _aggregate_stages(
         agg.shuffle_write_bytes += stage.shuffle_write_bytes or 0
         agg.disk_bytes_spilled += stage.disk_bytes_spilled or 0
         agg.jvm_gc_time += stage.jvm_gc_time or 0
+    agg.stage_count = len(seen)
     return agg
 
 
@@ -1803,9 +1804,10 @@ def get_sql_execution(
       Plan" sections are stripped unless ``include_initial_plan`` is set.
     * ``include_initial_plan``: keep AQE initial plans (implies ``include_plan``).
     * ``include_aggregated_metrics``: associated jobs plus aggregated stage metrics
-      (tasks, input, shuffle, spill, GC) scoped to this execution. Skipped
-      stages are not counted.
-    * ``include_stages``: the individual stages for this execution.
+      (tasks, input, shuffle, spill, GC) scoped to this execution. Includes
+      all attempts of retried stages. Skipped stages are not counted.
+    * ``include_stages``: the individual stages for this execution, one row per
+      stage attempt.
 
     Args:
         app_id: The Spark application ID
@@ -1867,13 +1869,9 @@ def get_sql_execution(
                 all_stages = client.list_stages(
                     app_id=app_id, app_attempt_id=app_attempt_id
                 )
-                seen: set = set()
-                scoped: List[StageData] = []
-                for s in all_stages:
-                    if s.stage_id in stage_ids and s.stage_id not in seen:
-                        seen.add(s.stage_id)
-                        scoped.append(s)
-                stage_list = _default_sort_stages(scoped)
+                stage_list = _default_sort_stages(
+                    [s for s in all_stages if s.stage_id in stage_ids]
+                )
 
         detail.jobs = [_sql_job_summary(j) for j in jobs]
         if include_aggregated_metrics:
@@ -1900,8 +1898,8 @@ def compare_sql_executions(
 
     For each execution, aggregates the metrics of the stages belonging to that
     query (jobs, stages, tasks, stage time, input, shuffle read/write, disk
-    spill, GC time) so the two runs can be compared side by side. Skipped
-    stages are not counted.
+    spill, GC time) so the two runs can be compared side by side. Includes all
+    attempts of retried stages. Skipped stages are not counted.
 
     Set ``include_plan_diff`` to also attach a ``plan_comparison`` section with
     the plan-structure diff (per-side node/edge counts and the node types whose

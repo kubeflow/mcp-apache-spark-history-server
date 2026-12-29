@@ -290,12 +290,9 @@ func fetchSQLStages(ctx context.Context, c client.ClientWithResponsesInterface, 
 		return nil, nil
 	}
 	wantIDs := stageIDsFromJobs(jobs)
-	seen := map[int]bool{}
 	var matched []client.StageData
 	for _, s := range *stagesResp.JSON200 {
-		sid := util.Deref(s.StageId)
-		if wantIDs[sid] && !seen[sid] {
-			seen[sid] = true
+		if wantIDs[util.Deref(s.StageId)] {
 			matched = append(matched, s)
 		}
 	}

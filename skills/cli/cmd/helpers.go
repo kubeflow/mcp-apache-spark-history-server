@@ -20,12 +20,14 @@ type stageAggregation struct {
 	GCTime       int64
 }
 
+// aggStages sums metrics over every stage attempt, because a retry usually reruns
+// only the missing tasks. Count is the number of distinct stages.
 func aggStages(stages []client.StageData, jobStageIDs map[int]bool) stageAggregation {
 	var a stageAggregation
 	seen := map[int]bool{}
 	for _, s := range stages {
 		sid := util.Deref(s.StageId)
-		if (jobStageIDs != nil && !jobStageIDs[sid]) || seen[sid] {
+		if jobStageIDs != nil && !jobStageIDs[sid] {
 			continue
 		}
 		// A skipped stage reused an earlier stage's shuffle output and never ran,
@@ -34,7 +36,6 @@ func aggStages(stages []client.StageData, jobStageIDs map[int]bool) stageAggrega
 			continue
 		}
 		seen[sid] = true
-		a.Count++
 		a.Tasks += util.Deref(s.NumTasks)
 		a.Duration += stageDuration(s)
 		a.InputBytes += util.Deref(s.InputBytes)
@@ -43,6 +44,7 @@ func aggStages(stages []client.StageData, jobStageIDs map[int]bool) stageAggrega
 		a.SpillDisk += util.Deref(s.DiskBytesSpilled)
 		a.GCTime += util.Deref(s.JvmGcTime)
 	}
+	a.Count = len(seen)
 	return a
 }
 
