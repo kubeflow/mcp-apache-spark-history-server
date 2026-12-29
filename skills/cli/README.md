@@ -172,7 +172,7 @@ COMMAND DETAILS
   executors  --all (include dead)  --summary (peak memory/OOM view)  --timeline (resource usage over time)
              --sort failed-tasks|duration|gc|id
   threaddump --state STATE (RUNNABLE|BLOCKED|WAITING|TIMED_WAITING|...)
-             --name SUBSTR (case-insensitive name match)  --blocked-only (only locked/blocked threads)
+             --name SUBSTR (case-insensitive name match)  --blocked-only (only threads blocked on a lock or another thread)
              Endpoint requires the application to be running (live driver UI). Default output is a
              thread summary table; use -o json|yaml for full stack traces.
   logs       --executor EXEC | --task TASK (mutually exclusive)
@@ -221,7 +221,7 @@ COMMON WORKFLOWS
     shs threaddump -a APP_ID driver                       # all driver threads
     shs threaddump -a APP_ID driver --state BLOCKED       # filter by JVM state
     shs threaddump -a APP_ID driver --name dispatcher     # name substring
-    shs threaddump -a APP_ID driver --blocked-only        # threads with a lock or blocking owner
+    shs threaddump -a APP_ID driver --blocked-only        # threads blocked on a lock or another thread
     shs threaddump -a APP_ID 1 -o json > exec1.json       # full stack traces for executor 1
 
   Get log URLs (stdout/stderr/spark.log):

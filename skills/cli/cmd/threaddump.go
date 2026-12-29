@@ -95,7 +95,8 @@ func filterThreads(threads []client.ThreadStackTrace, state, name string, blocke
 		if nameLow != "" && !strings.Contains(strings.ToLower(util.Deref(t.ThreadName)), nameLow) {
 			continue
 		}
-		if blockedOnly && t.BlockedByThreadId == nil && t.LockName == nil {
+		// LockName alone is no sign of a blocked thread: idle pool threads have it too.
+		if blockedOnly && t.BlockedByThreadId == nil && !strings.EqualFold(util.Deref(t.ThreadState), "BLOCKED") {
 			continue
 		}
 		out = append(out, t)

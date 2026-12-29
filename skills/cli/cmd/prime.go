@@ -67,7 +67,7 @@ COMMAND DETAILS
   executors  --all (include dead)  --summary (peak memory/OOM view)  --timeline (resource usage over time)
              --sort failed-tasks|duration|gc|id
   threaddump --state STATE (RUNNABLE|BLOCKED|WAITING|TIMED_WAITING|...)  --name SUBSTR (case-insensitive)
-             --blocked-only (only threads holding or awaiting a lock).  Running apps only;
+             --blocked-only (only threads blocked on a lock or another thread).  Running apps only;
              default output is a thread summary table, use -o json|yaml for full stack traces.
   logs       --executor EXEC | --task TASK (mutually exclusive; exactly one required)
              --stage STAGE (optional, narrows --task search)  --stage-attempt N (optional)

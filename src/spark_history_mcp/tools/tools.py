@@ -1147,7 +1147,12 @@ def _filter_threads(threads, state, name, blocked_only):
             continue
         if name_low and name_low not in (t.thread_name or "").lower():
             continue
-        if blocked_only and t.blocked_by_thread_id is None and t.lock_name is None:
+        # lock_name alone is no sign of a blocked thread: idle pool threads have it too.
+        if (
+            blocked_only
+            and t.blocked_by_thread_id is None
+            and (t.thread_state or "").upper() != "BLOCKED"
+        ):
             continue
         result.append(t)
     return result
