@@ -36,7 +36,10 @@ jobs:
     runs-on: ubuntu-latest
     strategy:
       matrix:
-        python-version: ["3.12"]
+        python-version: ["3.12", "3.14"]
+    env:
+      # .python-version pins 3.12; without this, uv run ignores the matrix.
+      UV_PYTHON: ${{ matrix.python-version }}
 
     steps:
     - name: Checkout code
@@ -84,7 +87,7 @@ jobs:
 
     - name: Upload coverage to Codecov
       uses: codecov/codecov-action@ab904c41d6ece82784817410c45d8b8c02684457 # v3.1.6
-      if: success()
+      if: success() && matrix.python-version == '3.12'
 
   integration:
     runs-on: ubuntu-latest
