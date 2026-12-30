@@ -1234,10 +1234,10 @@ class TestTools(unittest.TestCase):
         job.num_failed_tasks = num_failed
         return job
 
-    def _mk_stage(self, stage_id, status="COMPLETE", tasks=10):
+    def _mk_stage(self, stage_id, status="COMPLETE", tasks=10, attempt_id=0):
         stage = MagicMock(spec=StageData)
         stage.stage_id = stage_id
-        stage.attempt_id = 0
+        stage.attempt_id = attempt_id
         stage.status = status
         stage.description = f"stage {stage_id}"
         stage.name = f"stage {stage_id}"
@@ -1319,6 +1319,39 @@ class TestTools(unittest.TestCase):
         self.assertEqual(result.stage_metrics.tasks, 20)
         # The stage list still shows every stage, including the skipped one.
         self.assertEqual({s.stage_id for s in result.stages}, {10, 11, 12})
+
+    @patch("spark_history_mcp.tools.tools.get_client_or_default")
+    def test_get_sql_execution_counts_all_stage_attempts(self, mock_get_client):
+        """A retried stage is one stage whose metrics cover every attempt"""
+        mock_client = MagicMock()
+        mock_client.config.include_plan_description = None
+        mock_client.get_sql_execution.return_value = self._mk_sql(7, 5000, success=[1])
+        mock_client.list_jobs.return_value = [self._mk_job(1, "SUCCEEDED", [10])]
+        mock_client.list_stages.return_value = [
+            self._mk_stage(10, tasks=4, attempt_id=1),
+            self._mk_stage(10, tasks=200, attempt_id=0),
+        ]
+        mock_get_client.return_value = mock_client
+
+        result = get_sql_execution(
+            "spark-app-123",
+            execution_id=7,
+            include_aggregated_metrics=True,
+            include_stages=True,
+            ctx=self.mock_ctx,
+        )
+
+        self.assertEqual(result.stage_metrics.stage_count, 1)
+        self.assertEqual(result.stage_metrics.tasks, 204)
+        self.assertEqual(result.stage_metrics.duration, 10000)
+        self.assertEqual(result.stage_metrics.input_bytes, 2000)
+        self.assertEqual(result.stage_metrics.shuffle_read_bytes, 400)
+        self.assertEqual(result.stage_metrics.shuffle_write_bytes, 600)
+        self.assertEqual(result.stage_metrics.disk_bytes_spilled, 100)
+        self.assertEqual(result.stage_metrics.jvm_gc_time, 50)
+        self.assertEqual(
+            {(s.stage_id, s.attempt_id) for s in result.stages}, {(10, 0), (10, 1)}
+        )
 
     @patch("spark_history_mcp.tools.tools.get_client_or_default")
     def test_get_sql_execution_include_stages(self, mock_get_client):
@@ -1439,6 +1472,25 @@ class TestTools(unittest.TestCase):
         self.assertEqual(result.a.tasks, 10)
         self.assertEqual(result.b.stages, 1)
         self.assertEqual(result.b.tasks, 30)
+
+    @patch("spark_history_mcp.tools.tools.get_client_or_default")
+    def test_compare_sql_executions_counts_all_stage_attempts(self, mock_get_client):
+        """Every attempt of a retried stage adds to its side's metrics"""
+        client = MagicMock()
+        client.get_sql_execution.return_value = self._mk_sql(1, 5000, success=[1])
+        client.list_jobs.return_value = [self._mk_job(1, "SUCCEEDED", [10])]
+        client.list_stages.return_value = [
+            self._mk_stage(10, tasks=4, attempt_id=1),
+            self._mk_stage(10, tasks=200, attempt_id=0),
+            self._mk_stage(11, tasks=30),  # not part of this SQL execution
+        ]
+        mock_get_client.return_value = client
+
+        result = compare_sql_executions("app-a", "app-b", 1, 1, ctx=self.mock_ctx)
+
+        self.assertEqual(result.a.stages, 1)
+        self.assertEqual(result.a.tasks, 204)
+        self.assertEqual(result.a.shuffle_write_bytes, 600)
 
     @patch("spark_history_mcp.tools.tools.get_client_or_default")
     def test_compare_sql_executions_with_plan_diff(self, mock_get_client):

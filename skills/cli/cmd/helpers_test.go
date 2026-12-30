@@ -21,6 +21,19 @@ func TestAggStages_LeavesOutSkippedStages(t *testing.T) {
 	}
 }
 
+func TestAggStages_CountsAllAttemptsOfAStage(t *testing.T) {
+	stages := []client.StageData{
+		{StageId: util.Ptr(1), AttemptId: util.Ptr(1), Status: stageStatus("COMPLETE"), NumTasks: util.Ptr(4), ShuffleWriteBytes: util.Ptr(int64(10))},
+		{StageId: util.Ptr(1), AttemptId: util.Ptr(0), Status: stageStatus("COMPLETE"), NumTasks: util.Ptr(200), ShuffleWriteBytes: util.Ptr(int64(500))},
+	}
+
+	a := aggStages(stages, map[int]bool{1: true})
+
+	if a.Count != 1 || a.Tasks != 204 || a.ShuffleWrite != 510 {
+		t.Errorf("got %d stages, %d tasks, %d shuffle write; want 1, 204, 510", a.Count, a.Tasks, a.ShuffleWrite)
+	}
+}
+
 func TestAggStages_SkippedStageOfTheJobsIsNotCounted(t *testing.T) {
 	stages := []client.StageData{
 		{StageId: util.Ptr(1), Status: stageStatus("COMPLETE"), NumTasks: util.Ptr(4)},
