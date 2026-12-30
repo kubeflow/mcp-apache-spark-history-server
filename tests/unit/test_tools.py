@@ -514,6 +514,64 @@ class TestTools(unittest.TestCase):
         self.assertEqual(result["total_shuffle_read"], 200)
         self.assertEqual(result["total_shuffle_write"], 300)
 
+    @staticmethod
+    def _executor(executor_id, total_duration, total_gc_time=0, tasks=0):
+        executor = MagicMock()
+        executor.id = executor_id
+        executor.is_active = True
+        executor.memory_metrics = None
+        executor.disk_used = 0
+        executor.completed_tasks = tasks
+        executor.failed_tasks = 0
+        executor.total_duration = total_duration
+        executor.total_gc_time = total_gc_time
+        executor.total_input_bytes = 0
+        executor.total_shuffle_read = 0
+        executor.total_shuffle_write = 0
+        return executor
+
+    def test_calculate_executor_metrics_leaves_driver_out_of_total_duration(self):
+        """For the driver, Spark reports the app run time as totalDuration."""
+        executors = [
+            self._executor("0", 4942, tasks=30),
+            self._executor("1", 4972, tasks=30),
+            self._executor("driver", 14226),
+        ]
+
+        result = _calculate_executor_metrics(executors)
+
+        self.assertEqual(result["total_duration"], 9914)
+
+    def test_calculate_executor_metrics_keeps_driver_duration_in_local_mode(self):
+        """In local mode the driver is the only entry, so its value is kept."""
+        result = _calculate_executor_metrics([self._executor("driver", 4363, tasks=10)])
+
+        self.assertEqual(result["total_duration"], 4363)
+
+    @patch("spark_history_mcp.tools.tools.get_client_or_default")
+    def test_get_job_bottlenecks_gc_pressure_ignores_driver_app_time(
+        self, mock_get_client
+    ):
+        """GC pressure is GC time over task time, not over task time plus app time."""
+        mock_client = MagicMock()
+        mock_client.list_stages.return_value = []
+        mock_client.list_jobs.return_value = []
+        mock_client.list_all_executors.return_value = [
+            self._executor("0", 1000, total_gc_time=120),
+            self._executor("1", 1000, total_gc_time=120),
+            self._executor("driver", 3000),
+        ]
+        mock_get_client.return_value = mock_client
+
+        result = get_job_bottlenecks("app-1", ctx=self.mock_ctx)
+
+        self.assertAlmostEqual(
+            result["resource_bottlenecks"]["gc_pressure_ratio"], 0.12
+        )
+        self.assertTrue(
+            any("High GC pressure" in rec["issue"] for rec in result["recommendations"])
+        )
+
     # Tests for list_applications tool
     def test_list_applications_no_filter(self):
         """Test application listing without filters"""

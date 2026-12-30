@@ -1127,7 +1127,9 @@ def get_executor_summary(
         app_attempt_id: Optional YARN application attempt ID (latest if omitted)
 
     Returns:
-        Dictionary containing aggregated executor metrics
+        Dictionary containing aggregated executor metrics. ``total_duration`` is
+        the executors' task time in milliseconds. In local mode there are no
+        executors, so it is the application's run time instead.
     """
     client = get_client_or_default(ctx, server, app_id)
 
@@ -1390,7 +1392,12 @@ def compare_job_environments(
 
 
 def _calculate_executor_metrics(executors):
-    """Calculate executor summary metrics from executor list."""
+    """Calculate executor summary metrics from executor list.
+
+    total_duration leaves out the driver when there are executors, because Spark
+    reports the application's run time there, not task time (SPARK-37493).
+    """
+    task_runners = [e for e in executors if e.id != "driver"] or executors
 
     def memory_used(executor):
         metrics = executor.memory_metrics
@@ -1407,7 +1414,7 @@ def _calculate_executor_metrics(executors):
         "disk_used": sum(e.disk_used or 0 for e in executors),
         "completed_tasks": sum(e.completed_tasks or 0 for e in executors),
         "failed_tasks": sum(e.failed_tasks or 0 for e in executors),
-        "total_duration": sum(e.total_duration or 0 for e in executors),
+        "total_duration": sum(e.total_duration or 0 for e in task_runners),
         "total_gc_time": sum(e.total_gc_time or 0 for e in executors),
         "total_input_bytes": sum(e.total_input_bytes or 0 for e in executors),
         "total_shuffle_read": sum(e.total_shuffle_read or 0 for e in executors),
