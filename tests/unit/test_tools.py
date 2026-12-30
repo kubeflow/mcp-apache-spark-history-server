@@ -1904,6 +1904,8 @@ class TestTools(unittest.TestCase):
                 threadId=4,
                 threadName="DispatcherWatcher",
                 threadState="TIMED_WAITING",
+                # Idle, not blocked: the JVM names what it waits for, but no thread owns it.
+                lockName="java.util.concurrent.locks.AbstractQueuedSynchronizer$ConditionObject@1b2c",
             ),
         ]
 

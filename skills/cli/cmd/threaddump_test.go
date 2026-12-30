@@ -32,6 +32,8 @@ func sampleThreads() []client.ThreadStackTrace {
 			ThreadId:    int64Ptr(4),
 			ThreadName:  strPtr("DispatcherWatcher"),
 			ThreadState: strPtr("TIMED_WAITING"),
+			// Idle, not blocked: the JVM names what it waits for, but no thread owns it.
+			LockName: strPtr("java.util.concurrent.locks.AbstractQueuedSynchronizer$ConditionObject@1b2c"),
 		},
 	}
 }
@@ -64,7 +66,7 @@ func TestFilterThreads(t *testing.T) {
 			wantIDs:    []int64{2, 4},
 		},
 		{
-			name:        "blocked-only catches BlockedByThreadId",
+			name:        "blocked-only catches BLOCKED and BlockedByThreadId",
 			blockedOnly: true,
 			wantIDs:     []int64{2, 3},
 		},
