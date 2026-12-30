@@ -332,6 +332,54 @@ class TestTools(unittest.TestCase):
         )
 
     @patch("spark_history_mcp.tools.tools.get_client_or_default")
+    def test_get_stage_without_attempt_id_handles_none_attempt_id(
+        self, mock_get_client
+    ):
+        """Test get_stage treats None attempt_id as 0 when selecting latest attempt"""
+        mock_client = MagicMock()
+
+        mock_stage_none = MagicMock(spec=StageData)
+        mock_stage_none.attempt_id = None
+        mock_stage_none.task_metrics_distributions = None
+
+        mock_stage_one = MagicMock(spec=StageData)
+        mock_stage_one.attempt_id = 1
+        mock_stage_one.task_metrics_distributions = None
+
+        mock_client.list_stage_attempts.return_value = [mock_stage_none, mock_stage_one]
+        mock_get_client.return_value = mock_client
+
+        result = get_stage("app-123", stage_id=1, ctx=self.mock_ctx)
+        self.assertEqual(result, mock_stage_one)
+
+    @patch("spark_history_mcp.tools.tools.get_client_or_default")
+    def test_get_stage_with_summaries_falls_back_to_zero_when_attempt_id_none(
+        self, mock_get_client
+    ):
+        """Test get_stage passes attempt_id=0 to get_stage_task_summary when None"""
+        mock_client = MagicMock()
+        mock_stage = MagicMock(spec=StageData)
+        mock_stage.attempt_id = None
+        mock_stage.task_metrics_distributions = None
+
+        mock_summary = MagicMock(spec=TaskMetricsSummary)
+        mock_client.list_stage_attempts.return_value = [mock_stage]
+        mock_client.get_stage_task_summary.return_value = mock_summary
+        mock_get_client.return_value = mock_client
+
+        result = get_stage(
+            "app-123", stage_id=1, with_summaries=True, ctx=self.mock_ctx
+        )
+
+        self.assertEqual(result.task_metrics_distributions, mock_summary)
+        mock_client.get_stage_task_summary.assert_called_once_with(
+            app_id="app-123",
+            stage_id=1,
+            attempt_id=0,
+            app_attempt_id=None,
+        )
+
+    @patch("spark_history_mcp.tools.tools.get_client_or_default")
     def test_get_stage_with_summaries_missing_metrics(self, mock_get_client):
         """Test get_stage with summaries when metrics distributions are missing"""
         mock_client = MagicMock()
