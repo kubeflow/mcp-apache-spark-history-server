@@ -353,3 +353,15 @@ class TestAutoDetect:
                 mock_register(session.region_name)
 
             mock_register.assert_not_called()
+
+    def test_platform_type_enum_values(self):
+        from typing import get_args
+
+        from spark_history_mcp.tools.aws_troubleshooting import PlatformType
+
+        assert get_args(PlatformType) == (
+            "GLUE",
+            "EMR_EC2",
+            "EMR_SERVERLESS",
+            "EMR_EKS",
+        )
