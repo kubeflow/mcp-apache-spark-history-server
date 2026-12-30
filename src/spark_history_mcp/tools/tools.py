@@ -636,7 +636,7 @@ def get_stage(
 
         # If multiple attempts exist, get the one with the highest attempt_id
         if isinstance(stages, list):
-            stage_data = max(stages, key=lambda s: s.attempt_id)
+            stage_data = max(stages, key=lambda s: s.attempt_id or 0)
         else:
             stage_data = stages
 
@@ -648,7 +648,7 @@ def get_stage(
         task_summary = client.get_stage_task_summary(
             app_id=app_id,
             stage_id=stage_id,
-            attempt_id=stage_data.attempt_id,
+            attempt_id=stage_data.attempt_id or 0,
             app_attempt_id=app_attempt_id,
             **summary_kwargs,
         )
