@@ -286,6 +286,12 @@ func TestYarnAttempts(t *testing.T) {
 			t.Errorf("mismatch (-want +got):\n%s", diff)
 		}
 	})
+	t.Run("jobs_default_is_latest_attempt", func(t *testing.T) {
+		got := shs(t, "jobs", "-a", app, "--limit", "0")
+		if diff := cmp.Diff(fix.YarnJobsAttempt2, got); diff != "" {
+			t.Errorf("mismatch (-want +got):\n%s", diff)
+		}
+	})
 	t.Run("stages_attempt1", func(t *testing.T) {
 		got := shs(t, "stages", "-a", app, "--attempt", "1", "--limit", "0")
 		if diff := cmp.Diff(fix.YarnStagesAttempt1, got); diff != "" {

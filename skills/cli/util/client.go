@@ -46,7 +46,7 @@ func NewSHSClient(configPath string, opts ...Option) (client.ClientWithResponses
 
 	httpClient := &http.Client{Timeout: o.timeout}
 	return client.NewClientWithResponses(server.URL+"/api/v1",
-		client.WithHTTPClient(httpClient),
+		client.WithHTTPClient(latestAttemptDoer{next: httpClient}),
 		client.WithRequestEditorFn(unescapeAppAttemptPath),
 	)
 }
