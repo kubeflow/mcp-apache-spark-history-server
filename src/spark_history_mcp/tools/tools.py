@@ -1,5 +1,6 @@
 import heapq
 import logging
+import math
 import re
 from datetime import datetime
 from typing import Any, Dict, List, Literal, Optional, Union, get_args
@@ -2082,12 +2083,186 @@ def compare_stages(
     )
 
 
+_SKEW_QUANTILES = "0.5,0.75,1.0"
+_SKEW_MIN_TASKS = 4
+_DEFAULT_SKEW_RATIO_THRESHOLD = 5.0
+_DEFAULT_SKEW_MIN_DURATION_MS = 10_000.0
+_DEFAULT_SKEW_MIN_BYTES = 64 * 1024 * 1024  # 64 MiB
+
+
+def _extract_skew_quantiles(
+    quantiles: Optional[List[Union[float, int]]],
+    values: Optional[List[Union[float, int]]],
+) -> Optional[tuple[float, Optional[float], float]]:
+    """Extract (median, p75, max) from a task-summary quantile array."""
+    if not values:
+        return None
+
+    median_idx: Optional[int] = None
+    p75_idx: Optional[int] = None
+    max_idx: Optional[int] = None
+
+    if quantiles:
+        for idx, q in enumerate(quantiles):
+            if math.isclose(q, 0.5, abs_tol=1e-6):
+                median_idx = idx
+            elif math.isclose(q, 0.75, abs_tol=1e-6):
+                p75_idx = idx
+            elif math.isclose(q, 1.0, abs_tol=1e-6):
+                max_idx = idx
+    elif len(values) == 3:
+        median_idx, p75_idx, max_idx = 0, 1, 2
+
+    if (
+        median_idx is None
+        or max_idx is None
+        or median_idx >= len(values)
+        or max_idx >= len(values)
+    ):
+        return None
+
+    median_val = float(values[median_idx])
+    max_val = float(values[max_idx])
+    if not (math.isfinite(median_val) and math.isfinite(max_val)):
+        return None
+
+    p75_val: Optional[float] = None
+    if p75_idx is not None and p75_idx < len(values):
+        candidate = float(values[p75_idx])
+        if math.isfinite(candidate):
+            p75_val = candidate
+
+    return median_val, p75_val, max_val
+
+
+def _evaluate_metric_skew(
+    quantiles: Optional[List[Union[float, int]]],
+    values: Optional[List[Union[float, int]]],
+    *,
+    ratio_threshold: float,
+    min_floor: float,
+) -> Optional[Dict[str, Any]]:
+    """Return skew statistics when max exceeds both min_floor and ratio_threshold * median."""
+    extracted = _extract_skew_quantiles(quantiles, values)
+    if extracted is None:
+        return None
+
+    median_val, p75_val, max_val = extracted
+    if max_val <= 0 or max_val < min_floor:
+        return None
+
+    if median_val > 0:
+        if max_val < median_val * ratio_threshold:
+            return None
+        ratio: Optional[float] = round(max_val / median_val, 2)
+    else:
+        ratio = None
+
+    metric_info: Dict[str, Any] = {
+        "median": median_val,
+        "max": max_val,
+        "max_to_median_ratio": ratio,
+    }
+    if p75_val is not None:
+        metric_info["p75"] = p75_val
+    return metric_info
+
+
+def _detect_stage_skew(
+    stage: StageData,
+    summary: Any,
+    *,
+    ratio_threshold: float,
+    min_duration_ms: float,
+    min_bytes: int,
+) -> Optional[Dict[str, Any]]:
+    """Detect task duration, shuffle read, or input size skew for a single stage."""
+    quantiles = getattr(summary, "quantiles", None)
+    duration_values = getattr(summary, "duration", None)
+    if not duration_values:
+        duration_values = getattr(summary, "executor_run_time", None)
+
+    shuffle_read_metrics = getattr(summary, "shuffle_read_metrics", None)
+    shuffle_read_values = (
+        getattr(shuffle_read_metrics, "read_bytes", None)
+        if shuffle_read_metrics is not None
+        else None
+    )
+
+    input_metrics = getattr(summary, "input_metrics", None)
+    input_values = (
+        getattr(input_metrics, "bytes_read", None)
+        if input_metrics is not None
+        else None
+    )
+
+    skewed_metrics: Dict[str, Dict[str, Any]] = {}
+    duration_skew = _evaluate_metric_skew(
+        quantiles,
+        duration_values,
+        ratio_threshold=ratio_threshold,
+        min_floor=min_duration_ms,
+    )
+    if duration_skew is not None:
+        skewed_metrics["duration_ms"] = duration_skew
+
+    shuffle_skew = _evaluate_metric_skew(
+        quantiles,
+        shuffle_read_values,
+        ratio_threshold=ratio_threshold,
+        min_floor=float(min_bytes),
+    )
+    if shuffle_skew is not None:
+        skewed_metrics["shuffle_read_bytes"] = shuffle_skew
+
+    input_skew = _evaluate_metric_skew(
+        quantiles,
+        input_values,
+        ratio_threshold=ratio_threshold,
+        min_floor=float(min_bytes),
+    )
+    if input_skew is not None:
+        skewed_metrics["input_bytes"] = input_skew
+
+    if not skewed_metrics:
+        return None
+
+    if "shuffle_read_bytes" in skewed_metrics:
+        recommendation = (
+            "Enable AQE skew join handling (spark.sql.adaptive.skewJoin.enabled=true), "
+            "salt skewed join/groupBy keys, or repartition before the shuffle"
+        )
+    elif "input_bytes" in skewed_metrics:
+        recommendation = (
+            "Repartition input data or split large unsplittable input files "
+            "so partitions are evenly sized"
+        )
+    else:
+        recommendation = (
+            "Investigate straggler tasks (key skew, uneven compute per partition, "
+            "or a slow executor); consider enabling AQE skew join, salting skewed keys, "
+            "or repartitioning"
+        )
+
+    return {
+        "stage_id": stage.stage_id,
+        "attempt_id": stage.attempt_id,
+        "name": stage.name,
+        "task_count": stage.num_tasks,
+        "skewed_metrics": skewed_metrics,
+        "recommendation": recommendation,
+    }
+
+
 @tool(annotations=ToolAnnotations(readOnlyHint=True))
 def get_job_bottlenecks(
     app_id: str,
     server: Optional[str] = None,
     top_n: int = 5,
     app_attempt_id: Optional[str] = None,
+    skew_ratio_threshold: float = _DEFAULT_SKEW_RATIO_THRESHOLD,
+    skew_min_duration_ms: float = _DEFAULT_SKEW_MIN_DURATION_MS,
+    skew_min_bytes: int = _DEFAULT_SKEW_MIN_BYTES,
     *,
     ctx: Context,
 ) -> Dict[str, Any]:
@@ -2095,19 +2270,30 @@ def get_job_bottlenecks(
     Identify performance bottlenecks in a Spark job.
 
     Analyzes stages, tasks, and executors to find the most time-consuming
-    operations and resource-intensive components.
+    operations, data skew, and resource-intensive components.
 
     Args:
         app_id: The Spark application ID
         server: Optional server name to use (uses default if not specified)
         top_n: Number of top bottlenecks to return
         app_attempt_id: Optional YARN application attempt ID (latest if omitted)
+        skew_ratio_threshold: Minimum max/median ratio to flag a stage as skewed (default 5.0)
+        skew_min_duration_ms: Minimum max task duration in ms to flag duration skew (default 10000)
+        skew_min_bytes: Minimum max task shuffle read or input bytes to flag size skew (default 64 MiB)
 
     Returns:
         Dictionary containing identified bottlenecks and recommendations
     """
     if top_n <= 0:
         raise ValueError("top_n must be positive")
+    if not math.isfinite(skew_ratio_threshold) or skew_ratio_threshold <= 1.0:
+        raise ValueError(
+            "skew_ratio_threshold must be a finite number greater than 1.0"
+        )
+    if not math.isfinite(skew_min_duration_ms) or skew_min_duration_ms < 0:
+        raise ValueError("skew_min_duration_ms must be a non-negative finite number")
+    if skew_min_bytes < 0:
+        raise ValueError("skew_min_bytes must be non-negative")
 
     client = get_client_or_default(ctx, server, app_id)
 
@@ -2158,6 +2344,46 @@ def get_job_bottlenecks(
         len(high_spill_stages), high_spill_stages, key=lambda x: x["memory_spilled_mb"]
     )
 
+    # Detect data skew across the slowest stages via task metric quantiles
+    skewed_stages: List[Dict[str, Any]] = []
+    for stage in slowest_stages[:top_n]:
+        if stage.stage_id is None:
+            continue
+        completed_or_total = (
+            stage.num_complete_tasks
+            if stage.num_complete_tasks is not None
+            else stage.num_tasks
+        )
+        if (completed_or_total or 0) < _SKEW_MIN_TASKS:
+            continue
+        try:
+            summary = client.get_stage_task_summary(
+                app_id=app_id,
+                stage_id=stage.stage_id,
+                attempt_id=stage.attempt_id or 0,
+                quantiles=_SKEW_QUANTILES,
+                app_attempt_id=app_attempt_id,
+            )
+        except Exception:
+            logger.debug(
+                "Could not fetch task summary for stage %s (attempt %s)",
+                stage.stage_id,
+                stage.attempt_id,
+                exc_info=True,
+            )
+            continue
+        if summary is None:
+            continue
+        skew_info = _detect_stage_skew(
+            stage,
+            summary,
+            ratio_threshold=skew_ratio_threshold,
+            min_duration_ms=skew_min_duration_ms,
+            min_bytes=skew_min_bytes,
+        )
+        if skew_info is not None:
+            skewed_stages.append(skew_info)
+
     # Identify GC pressure
     gc_pressure = (
         exec_summary["total_gc_time"] / max(exec_summary["total_duration"], 1)
@@ -2193,6 +2419,7 @@ def get_job_bottlenecks(
                 }
                 for job in slowest_jobs[:top_n]
             ],
+            "skewed_stages": skewed_stages,
         },
         "resource_bottlenecks": {
             "memory_spill_stages": high_spill_stages[:top_n],
@@ -2225,6 +2452,19 @@ def get_job_bottlenecks(
                 "priority": "high",
                 "issue": f"Memory spilling detected in {len(high_spill_stages)} stages",
                 "suggestion": "Increase executor memory or optimize data partitioning",
+            }
+        )
+
+    if skewed_stages:
+        bottlenecks["recommendations"].append(
+            {
+                "type": "data_skew",
+                "priority": "high",
+                "issue": f"Data skew detected in {len(skewed_stages)} stages",
+                "suggestion": (
+                    "Enable AQE skew join handling (spark.sql.adaptive.skewJoin.enabled=true), "
+                    "salt skewed keys, or repartition data to balance task workload"
+                ),
             }
         )
 

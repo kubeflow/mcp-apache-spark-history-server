@@ -16,6 +16,12 @@ from spark_history_mcp.api_client.models.sql_execution import SQLExecution
 from spark_history_mcp.api_client.models.stage_data import StageData
 from spark_history_mcp.api_client.models.task import Task
 from spark_history_mcp.api_client.models.task_metrics_summary import TaskMetricsSummary
+from spark_history_mcp.api_client.models.task_metrics_summary_input_metrics import (
+    TaskMetricsSummaryInputMetrics,
+)
+from spark_history_mcp.api_client.models.task_metrics_summary_shuffle_read_metrics import (
+    TaskMetricsSummaryShuffleReadMetrics,
+)
 from spark_history_mcp.api_client.models.thread_stack_trace import ThreadStackTrace
 from spark_history_mcp.models.mcp_types import StageTask
 from spark_history_mcp.tools.tools import (
@@ -2625,3 +2631,190 @@ class TestNumericParameterValidation(unittest.TestCase):
         for bad in (0, -1):
             with self.subTest(top_n=bad), self.assertRaises(ValueError):
                 get_job_bottlenecks("app-1", top_n=bad, ctx=self.mock_ctx)
+
+    def test_get_job_bottlenecks_rejects_invalid_skew_thresholds(self):
+        for bad_ratio in (1.0, 0.5, 0.0, -2.0, float("nan"), float("inf")):
+            with (
+                self.subTest(skew_ratio_threshold=bad_ratio),
+                self.assertRaises(ValueError),
+            ):
+                get_job_bottlenecks(
+                    "app-1", skew_ratio_threshold=bad_ratio, ctx=self.mock_ctx
+                )
+
+        for bad_dur in (-1.0, float("nan"), float("inf")):
+            with (
+                self.subTest(skew_min_duration_ms=bad_dur),
+                self.assertRaises(ValueError),
+            ):
+                get_job_bottlenecks(
+                    "app-1", skew_min_duration_ms=bad_dur, ctx=self.mock_ctx
+                )
+
+        with self.assertRaises(ValueError):
+            get_job_bottlenecks("app-1", skew_min_bytes=-1, ctx=self.mock_ctx)
+
+
+class TestGetJobBottlenecksSkewDetection(unittest.TestCase):
+    def setUp(self):
+        self.mock_ctx = MagicMock()
+        self.mock_ctx.request_context.lifespan_context.clients = {"local": MagicMock()}
+
+    @staticmethod
+    def _make_stage(
+        stage_id: int,
+        name: str = "join at query.py:10",
+        num_tasks: int = 200,
+        num_complete_tasks: int = 200,
+        attempt_id: int = 0,
+        duration_s: int = 1200,
+    ) -> StageData:
+        start = datetime(2026, 1, 1, 0, 0, 0)
+        end = start + timedelta(seconds=duration_s)
+        return StageData(
+            stage_id=stage_id,
+            attempt_id=attempt_id,
+            name=name,
+            num_tasks=num_tasks,
+            num_complete_tasks=num_complete_tasks,
+            num_failed_tasks=0,
+            submission_time=start.strftime("%Y-%m-%dT%H:%M:%S.000GMT"),
+            completion_time=end.strftime("%Y-%m-%dT%H:%M:%S.000GMT"),
+        )
+
+    @patch("spark_history_mcp.tools.tools.get_client_or_default")
+    def test_detects_duration_and_shuffle_read_skew(self, mock_get_client):
+        stage = self._make_stage(stage_id=7, name="skewed join")
+        summary = TaskMetricsSummary(
+            quantiles=[0.5, 0.75, 1.0],
+            duration=[10_000.0, 12_000.0, 1_200_000.0],
+            shuffle_read_metrics=TaskMetricsSummaryShuffleReadMetrics(
+                read_bytes=[
+                    10 * 1024 * 1024,
+                    15 * 1024 * 1024,
+                    512 * 1024 * 1024,
+                ]
+            ),
+        )
+        mock_client = MagicMock()
+        mock_client.list_stages.return_value = [stage]
+        mock_client.list_jobs.return_value = []
+        mock_client.list_all_executors.return_value = []
+        mock_client.get_stage_task_summary.return_value = summary
+        mock_get_client.return_value = mock_client
+
+        result = get_job_bottlenecks(
+            "app-1", app_attempt_id="2", top_n=3, ctx=self.mock_ctx
+        )
+
+        mock_client.get_stage_task_summary.assert_called_once_with(
+            app_id="app-1",
+            stage_id=7,
+            attempt_id=0,
+            quantiles="0.5,0.75,1.0",
+            app_attempt_id="2",
+        )
+        skewed = result["performance_bottlenecks"]["skewed_stages"]
+        self.assertEqual(len(skewed), 1)
+        self.assertEqual(skewed[0]["stage_id"], 7)
+        self.assertEqual(skewed[0]["name"], "skewed join")
+        self.assertEqual(
+            skewed[0]["skewed_metrics"]["duration_ms"]["max_to_median_ratio"], 120.0
+        )
+        self.assertEqual(
+            skewed[0]["skewed_metrics"]["shuffle_read_bytes"]["max_to_median_ratio"],
+            51.2,
+        )
+        self.assertIn("AQE", skewed[0]["recommendation"])
+        rec_types = [r["type"] for r in result["recommendations"]]
+        self.assertIn("data_skew", rec_types)
+
+    @patch("spark_history_mcp.tools.tools.get_client_or_default")
+    def test_detects_input_size_skew_and_zero_median(self, mock_get_client):
+        stage = self._make_stage(stage_id=3, name="scan parquet")
+        summary = TaskMetricsSummary(
+            quantiles=[0.5, 0.75, 1.0],
+            duration=[5_000.0, 6_000.0, 8_000.0],
+            input_metrics=TaskMetricsSummaryInputMetrics(
+                bytes_read=[0, 0, 128 * 1024 * 1024]
+            ),
+        )
+        mock_client = MagicMock()
+        mock_client.list_stages.return_value = [stage]
+        mock_client.list_jobs.return_value = []
+        mock_client.list_all_executors.return_value = []
+        mock_client.get_stage_task_summary.return_value = summary
+        mock_get_client.return_value = mock_client
+
+        result = get_job_bottlenecks("app-1", ctx=self.mock_ctx)
+
+        skewed = result["performance_bottlenecks"]["skewed_stages"]
+        self.assertEqual(len(skewed), 1)
+        self.assertIn("input_bytes", skewed[0]["skewed_metrics"])
+        self.assertIsNone(
+            skewed[0]["skewed_metrics"]["input_bytes"]["max_to_median_ratio"]
+        )
+        self.assertIn("Repartition", skewed[0]["recommendation"])
+
+    @patch("spark_history_mcp.tools.tools.get_client_or_default")
+    def test_skips_tiny_stages_below_floor_and_low_task_count(self, mock_get_client):
+        tiny_stage = self._make_stage(stage_id=1, name="tiny", num_tasks=50)
+        few_tasks_stage = self._make_stage(
+            stage_id=2, name="single partition", num_tasks=2, num_complete_tasks=2
+        )
+        # 50x ratio on duration, but max is only 500ms (< 10_000ms floor)
+        tiny_summary = TaskMetricsSummary(
+            quantiles=[0.5, 0.75, 1.0],
+            duration=[10.0, 20.0, 500.0],
+        )
+        mock_client = MagicMock()
+        mock_client.list_stages.return_value = [tiny_stage, few_tasks_stage]
+        mock_client.list_jobs.return_value = []
+        mock_client.list_all_executors.return_value = []
+        mock_client.get_stage_task_summary.return_value = tiny_summary
+        mock_get_client.return_value = mock_client
+
+        result = get_job_bottlenecks("app-1", ctx=self.mock_ctx)
+
+        self.assertEqual(result["performance_bottlenecks"]["skewed_stages"], [])
+        mock_client.get_stage_task_summary.assert_called_once_with(
+            app_id="app-1",
+            stage_id=1,
+            attempt_id=0,
+            quantiles="0.5,0.75,1.0",
+            app_attempt_id=None,
+        )
+
+    @patch("spark_history_mcp.tools.tools.get_client_or_default")
+    def test_respects_custom_thresholds_and_tolerates_summary_errors(
+        self, mock_get_client
+    ):
+        stage_ok = self._make_stage(stage_id=10, name="mild skew")
+        stage_err = self._make_stage(stage_id=11, name="missing summary")
+        mild_summary = TaskMetricsSummary(
+            quantiles=[0.5, 0.75, 1.0],
+            duration=[2_000.0, 3_000.0, 6_000.0],  # 3x ratio, 6s max
+        )
+        mock_client = MagicMock()
+        mock_client.list_stages.return_value = [stage_ok, stage_err]
+        mock_client.list_jobs.return_value = []
+        mock_client.list_all_executors.return_value = []
+        mock_client.get_stage_task_summary.side_effect = [
+            mild_summary,
+            RuntimeError("404 taskSummary unavailable"),
+        ]
+        mock_get_client.return_value = mock_client
+
+        result = get_job_bottlenecks(
+            "app-1",
+            skew_ratio_threshold=2.5,
+            skew_min_duration_ms=5_000.0,
+            ctx=self.mock_ctx,
+        )
+
+        skewed = result["performance_bottlenecks"]["skewed_stages"]
+        self.assertEqual(len(skewed), 1)
+        self.assertEqual(skewed[0]["stage_id"], 10)
+        self.assertEqual(
+            skewed[0]["skewed_metrics"]["duration_ms"]["max_to_median_ratio"], 3.0
+        )
