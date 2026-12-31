@@ -64,9 +64,9 @@ def parallel_execute(
     results = {}
     errors = []
 
-    with ThreadPoolExecutor(max_workers=max_workers) as executor:
-        future_to_name = {executor.submit(func): name for name, func in api_calls}
-
+    executor = ThreadPoolExecutor(max_workers=max_workers)
+    future_to_name = {executor.submit(func): name for name, func in api_calls}
+    try:
         for future in as_completed(future_to_name, timeout=timeout):
             name = future_to_name[future]
             try:
@@ -89,6 +89,13 @@ def parallel_execute(
             except Exception as e:
                 error_msg = f"{name} failed: {error_text(e)}"
                 errors.append(error_msg)
+    except TimeoutError:
+        for future, name in future_to_name.items():
+            if not future.done():
+                errors.append(f"{name} failed: timed out after {timeout}s")
+    finally:
+        # Do not wait for calls still running past the timeout.
+        executor.shutdown(wait=False, cancel_futures=True)
 
     return {"results": results, "errors": errors}
 
