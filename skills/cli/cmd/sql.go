@@ -43,6 +43,14 @@ func newSQLCmd() *cobra.Command {
 		PreRunE: requireAppID,
 		Args:    cobra.MaximumNArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
+			if err := validateLimit(limit); err != nil {
+				return err
+			}
+			if len(args) == 0 {
+				if err := validateSortBy(sortBy, "duration", "id"); err != nil {
+					return err
+				}
+			}
 			c, err := newClient()
 			if err != nil {
 				return err

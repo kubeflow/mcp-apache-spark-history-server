@@ -36,6 +36,14 @@ func newJobsCmd() *cobra.Command {
 		PreRunE: requireAppID,
 		Args:    cobra.MaximumNArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
+			if len(args) == 0 {
+				if err := validateLimit(limit); err != nil {
+					return err
+				}
+				if err := validateSortBy(sortBy, "failed-tasks", "duration", "id"); err != nil {
+					return err
+				}
+			}
 			c, err := newClient()
 			if err != nil {
 				return err
