@@ -19,6 +19,7 @@ from botocore.awsrequest import AWSRequest
 from botocore.credentials import ReadOnlyCredentials
 from mcp import Client
 from mcp.client.streamable_http import streamable_http_client
+from mcp.server.mcpserver.exceptions import ToolError
 from mcp.types import ToolAnnotations
 
 from spark_history_mcp.core.app import tool
@@ -99,6 +100,11 @@ async def _call_remote_tool(
         transport = streamable_http_client(endpoint, http_client=http_client)
         async with Client(transport, mode="auto", cache=None) as client:
             result = await client.call_tool(tool_name, arguments)
+
+    if result.is_error:
+        # Error results carry plain text, not the JSON of a successful call.
+        text = "\n".join(c.text for c in result.content if hasattr(c, "text"))
+        raise ToolError(text or f"{tool_name} failed without an error message")
 
     # Extract text content from the MCP result
     for content in result.content:
