@@ -141,7 +141,7 @@ COMMANDS
   shs sql -a APP_ID EXEC_ID --summary       Include job summaries + aggregate stage metrics
   shs sql -a APP_ID EXEC_ID --initial-plan  Include initial AQE plans (implies --plan)
   shs env -a APP_ID               Show environment/config
-  shs env -a APP_ID --section S   Show specific section (runtime|spark|system|hadoop|metrics|classpath)
+  shs env -a APP_ID --section S   Show specific section (runtime|spark|system|hadoop|metrics|classpath|resource-profiles)
   shs compare sql --app-a APP1 --app-b APP2 EXEC1 EXEC2        Compare SQL execution metrics
   shs compare sql --app-a APP1 --app-b APP2 --env               Compare Spark configurations
   shs compare sql --app-a APP1 --app-b APP2 --plans EXEC1 EXEC2 Compare SQL plan structure
@@ -178,7 +178,7 @@ COMMAND DETAILS
   logs       --executor EXEC | --task TASK (mutually exclusive)
              --stage STAGE (optional, narrows --task search)  --stage-attempt N (optional)
   sql        --status completed|running|failed  --sort duration|id  --plan  --summary  --initial-plan
-  env        --section runtime|spark|system|hadoop|metrics|classpath
+  env        --section runtime|spark|system|hadoop|metrics|classpath|resource-profiles
   compare    sql (metrics diff)  sql --env (config diff)  sql --plans (plan structure diff)
              apps (executors, jobs, stages, aggregate I/O)
 
