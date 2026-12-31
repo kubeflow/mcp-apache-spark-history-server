@@ -130,6 +130,26 @@ export SPARK_DAEMON_MEMORY=4g
 
 Then restart your Spark History Server.
 
+### 4: Jobs or Stages Missing from the Results
+
+**Symptoms:**
+
+- A tool's answer has a `warning` that the Spark History Server did not return some jobs or stages
+- `list_stages` or `list_jobs` shows about 1,000 entries and none of the early IDs, although the application ran more
+- An old SQL query shows no jobs, stages or tasks
+
+**Root Cause:**
+Spark History Server keeps a limited number of jobs and stages per application, and drops the ones that finished first. The slowest stage of a long application may be among them.
+
+**Solution:**
+Raise the limits in the `spark-defaults.conf` of the History Server, not of the application, and restart it. It then needs more memory (see Problem 3):
+
+```properties
+# Both are 1000 by default
+spark.ui.retainedJobs 10000
+spark.ui.retainedStages 10000
+```
+
 #### Quick Diagnosis
 
 1. **Check browser first**: Navigate to `http://localhost:18080/history/application_<app_id>/jobs/`
@@ -140,3 +160,4 @@ Then restart your Spark History Server.
    - `MCP error -32001: Request timed out` → Problem 1 (MCP client timeout)
    - `Read timed out. (read timeout=30)` → Problem 2 (MCP server timeout)
    - `OutOfMemoryError` or `Java heap space` → Problem 3 (JVM heap)
+   - `did not return ... jobs` or `... stages` in a `warning` → Problem 4 (History Server limits)

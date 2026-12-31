@@ -1248,6 +1248,7 @@ class TestTools(unittest.TestCase):
         stage.input_bytes = 1000
         stage.shuffle_read_bytes = 200
         stage.shuffle_write_bytes = 300
+        stage.memory_bytes_spilled = 0
         stage.disk_bytes_spilled = 50
         stage.jvm_gc_time = 25
         return stage
@@ -1382,6 +1383,123 @@ class TestTools(unittest.TestCase):
         ratios = result["job_performance"]["comparison"]
         self.assertAlmostEqual(ratios["avg_duration_ratio"], 1.0)
         self.assertAlmostEqual(ratios["total_duration_ratio"], 1.0)
+
+    # Tests for jobs and stages the History Server left out of its answer
+    def _bottlenecks(self, mock_get_client, job_ids, stage_ids, **kwargs):
+        client = MagicMock()
+        client.list_all_executors.return_value = []
+        client.list_jobs.return_value = [
+            self._mk_job(i, "SUCCEEDED", []) for i in job_ids
+        ]
+        client.list_stages.return_value = [self._mk_stage(i) for i in stage_ids]
+        mock_get_client.return_value = client
+        return get_job_bottlenecks("app-1", ctx=self.mock_ctx, **kwargs)
+
+    @patch("spark_history_mcp.tools.tools.get_client_or_default")
+    def test_get_job_bottlenecks_says_when_jobs_or_stages_are_missing(
+        self, mock_get_client
+    ):
+        """The slowest stage may be among those the server dropped, so say so"""
+        # Stage 8 ran twice, which counts once.
+        both = self._bottlenecks(mock_get_client, [3, 2], [9, 7, 8, 8])["warning"]
+        self.assertIn("did not return 2 jobs and 7 stages, so", both)
+        self.assertIn("spark.ui.retainedJobs", both)
+        self.assertIn("spark.ui.retainedStages", both)
+
+        one = self._bottlenecks(mock_get_client, [0, 1], [0, 2])["warning"]
+        self.assertIn("did not return 1 stage, so", one)
+
+    @patch("spark_history_mcp.tools.tools.get_client_or_default")
+    def test_get_job_bottlenecks_no_warning_when_complete(self, mock_get_client):
+        """A second attempt of a stage, or an app without jobs, is no gap"""
+        for job_ids, stage_ids in (([1, 0], [2, 1, 1, 0]), ([], [])):
+            result = self._bottlenecks(mock_get_client, job_ids, stage_ids)
+            self.assertNotIn("warning", result)
+
+    @patch("spark_history_mcp.tools.tools.get_client_or_default")
+    def test_get_job_bottlenecks_ignores_entries_without_an_id(self, mock_get_client):
+        """An entry without a usable ID neither fails the tool nor counts as found"""
+        result = self._bottlenecks(mock_get_client, [None, 2, 0], [None, -1, 1])
+        self.assertIn("did not return 1 job and 1 stage, so", result["warning"])
+
+        result = self._bottlenecks(mock_get_client, [None], [None])
+        self.assertNotIn("warning", result)
+
+    @patch("spark_history_mcp.tools.tools.get_client_or_default")
+    def test_get_job_bottlenecks_top_n(self, mock_get_client):
+        """top_n limits each list to the slowest"""
+        mock_get_client.return_value = client = MagicMock()
+        client.list_all_executors.return_value = []
+        jobs = [self._mk_job(i, "SUCCEEDED", []) for i in range(3)]
+        for job, seconds in zip(jobs, [1, 5, 3], strict=True):
+            job.submission_time = "2025-08-05T00:00:00.000GMT"
+            job.completion_time = f"2025-08-05T00:00:0{seconds}.000GMT"
+        client.list_jobs.return_value = jobs
+        client.list_stages.return_value = [self._mk_stage(i) for i in range(3)]
+
+        found = get_job_bottlenecks("app-1", top_n=2, ctx=self.mock_ctx)[
+            "performance_bottlenecks"
+        ]
+        self.assertEqual([j["job_id"] for j in found["slowest_jobs"]], [1, 2])
+        self.assertEqual(len(found["slowest_stages"]), 2)
+
+    @patch("spark_history_mcp.tools.tools.get_client_or_default")
+    def test_get_resource_usage_timeline_says_when_stages_are_missing(
+        self, mock_get_client
+    ):
+        client = MagicMock()
+        client.list_all_executors.return_value = []
+        mock_get_client.return_value = client
+
+        client.list_stages.return_value = [self._mk_stage(4)]
+        result = get_resource_usage_timeline("app-1", ctx=self.mock_ctx)
+        self.assertIn("did not return 4 stages", result["warning"])
+
+        client.list_stages.return_value = [self._mk_stage(0)]
+        result = get_resource_usage_timeline("app-1", ctx=self.mock_ctx)
+        self.assertNotIn("warning", result)
+
+    @patch("spark_history_mcp.tools.tools.get_client_or_default")
+    def test_compare_job_performance_says_which_app_misses_jobs(self, mock_get_client):
+        partial = self._perf_client([0.2, 0.2, 0.2])
+        partial.list_jobs.return_value = partial.list_jobs.return_value[1:]
+        mock_get_client.side_effect = [self._perf_client([0.2, 0.2]), partial]
+
+        result = compare_job_performance("app-1", "app-2", ctx=self.mock_ctx)
+
+        performance = result["job_performance"]
+        self.assertNotIn("warning", performance["app1"])
+        self.assertIn("did not return 1 job, so", performance["app2"]["warning"])
+
+    @patch("spark_history_mcp.tools.tools.get_client_or_default")
+    def test_sql_tools_say_when_jobs_or_stages_are_missing(self, mock_get_client):
+        """A dropped job must not read as a query that ran no tasks"""
+        client = MagicMock()
+        client.config.include_plan_description = None
+        client.list_jobs.return_value = [self._mk_job(8, "SUCCEEDED", [20, 21])]
+        client.list_stages.return_value = [self._mk_stage(21, tasks=30)]
+        mock_get_client.return_value = client
+
+        for jobs, missing in (
+            ([1, 2], "2 jobs"),
+            ([1, 8], "1 job and 1 stage"),
+            ([8], "1 stage"),
+        ):
+            client.get_sql_execution.return_value = self._mk_sql(1, 5000, success=jobs)
+            compared = compare_sql_executions("app", "app", 1, 1, ctx=self.mock_ctx)
+            detail = get_sql_execution(
+                "app", 1, include_aggregated_metrics=True, ctx=self.mock_ctx
+            )
+            for warning in (compared.a.warning, compared.b.warning, detail.warning):
+                self.assertIn(f"did not return {missing}, so", warning)
+
+        client.list_stages.return_value = [self._mk_stage(20), self._mk_stage(21)]
+        compared = compare_sql_executions("app", "app", 1, 1, ctx=self.mock_ctx)
+        self.assertIsNone(compared.a.warning)
+
+        # Without the sections built from jobs and stages, nothing can be missing.
+        header = get_sql_execution("app", 1, ctx=self.mock_ctx)
+        self.assertIsNone(header.warning)
 
     # Tests for compare_sql_executions tool
     @patch("spark_history_mcp.tools.tools.get_client_or_default")
@@ -2466,11 +2584,11 @@ class TestTools(unittest.TestCase):
 
         get_job_bottlenecks("app-1", app_attempt_id="2", ctx=self.mock_ctx)
 
-        for call in mock_client.list_stages.call_args_list:
-            self.assertEqual(call.kwargs["app_attempt_id"], "2")
-        self.assertEqual(mock_client.list_stages.call_count, 2)
+        mock_client.list_stages.assert_called_once_with(
+            app_id="app-1", app_attempt_id="2"
+        )
         mock_client.list_jobs.assert_called_once_with(
-            app_id="app-1", status=None, app_attempt_id="2"
+            app_id="app-1", app_attempt_id="2"
         )
         mock_client.list_all_executors.assert_called_once_with(
             app_id="app-1", app_attempt_id="2"
