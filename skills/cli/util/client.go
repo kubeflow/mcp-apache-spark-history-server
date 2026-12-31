@@ -2,6 +2,7 @@ package util
 
 import (
 	"context"
+	"crypto/tls"
 	"fmt"
 	"net/http"
 	"strings"
@@ -45,10 +46,43 @@ func NewSHSClient(configPath string, opts ...Option) (client.ClientWithResponses
 	}
 
 	httpClient := &http.Client{Timeout: o.timeout}
-	return client.NewClientWithResponses(server.URL+"/api/v1",
+	if server.VerifySSL != nil && !*server.VerifySSL {
+		transport := http.DefaultTransport.(*http.Transport).Clone()
+		// #nosec G402 -- disabled only when verify_ssl is explicitly false
+		transport.TLSClientConfig = &tls.Config{InsecureSkipVerify: true}
+		httpClient.Transport = transport
+	}
+
+	clientOpts := []client.ClientOption{
 		client.WithHTTPClient(httpClient),
 		client.WithRequestEditorFn(unescapeAppAttemptPath),
-	)
+	}
+	if authFn := authRequestEditor(server.Auth); authFn != nil {
+		clientOpts = append(clientOpts, client.WithRequestEditorFn(authFn))
+	}
+
+	return client.NewClientWithResponses(server.URL+"/api/v1", clientOpts...)
+}
+
+func authRequestEditor(auth *config.Auth) client.RequestEditorFn {
+	if auth == nil {
+		return nil
+	}
+	// Match the Python client: basic auth takes precedence over bearer token.
+	if auth.Username != "" && auth.Password != "" {
+		return func(_ context.Context, req *http.Request) error {
+			req.SetBasicAuth(auth.Username, auth.Password)
+			return nil
+		}
+	}
+	if auth.Token != "" {
+		header := "Bearer " + auth.Token
+		return func(_ context.Context, req *http.Request) error {
+			req.Header.Set("Authorization", header)
+			return nil
+		}
+	}
+	return nil
 }
 
 type options struct {

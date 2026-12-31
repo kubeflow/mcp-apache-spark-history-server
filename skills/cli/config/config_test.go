@@ -47,7 +47,7 @@ servers:
 	}
 
 	prod := cfg.Servers["prod"]
-	if !prod.VerifySSL {
+	if prod.VerifySSL == nil || !*prod.VerifySSL {
 		t.Error("expected prod.verify_ssl = true")
 	}
 	if prod.Auth == nil {
@@ -254,7 +254,7 @@ mcp:
 		t.Fatalf("expected unknown MCP fields to be ignored, got error: %v", err)
 	}
 	prod := cfg.Servers["prod"]
-	if prod.URL != "https://spark.example.com" || !prod.VerifySSL || !prod.Default {
+	if prod.URL != "https://spark.example.com" || prod.VerifySSL == nil || !*prod.VerifySSL || !prod.Default {
 		t.Errorf("unexpected prod server: %+v", prod)
 	}
 	if prod.Auth == nil || prod.Auth.Token != "tok" {

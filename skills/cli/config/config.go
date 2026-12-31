@@ -113,9 +113,8 @@ func setDefault(k *koanf.Koanf) error {
 	defaultValues := Config{
 		Servers: map[string]Server{
 			"local": {
-				Default:   true,
-				URL:       DefaultServerUrl,
-				VerifySSL: false,
+				Default: true,
+				URL:     DefaultServerUrl,
 			},
 		},
 	}
@@ -133,7 +132,7 @@ type Config struct {
 type Server struct {
 	Default       bool   `koanf:"default" yaml:"default"`
 	URL           string `koanf:"url" yaml:"url"`
-	VerifySSL     bool   `koanf:"verify_ssl" yaml:"verify_ssl"`
+	VerifySSL     *bool  `koanf:"verify_ssl" yaml:"verify_ssl,omitempty"`
 	Auth          *Auth  `koanf:"auth" yaml:"auth,omitempty"`
 	EMRClusterARN string `koanf:"emr_cluster_arn" yaml:"emr_cluster_arn,omitempty"`
 }

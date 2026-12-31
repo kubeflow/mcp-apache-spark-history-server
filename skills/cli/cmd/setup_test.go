@@ -34,7 +34,7 @@ func TestSampleConfig_RoundTrips(t *testing.T) {
 	if cfg.Servers["production"].Auth == nil || cfg.Servers["production"].Auth.Token != "your-token-here" {
 		t.Error("production.auth.token not round-tripped")
 	}
-	if !cfg.Servers["production"].VerifySSL {
+	if cfg.Servers["production"].VerifySSL == nil || !*cfg.Servers["production"].VerifySSL {
 		t.Error("production.verify_ssl should be true")
 	}
 }
