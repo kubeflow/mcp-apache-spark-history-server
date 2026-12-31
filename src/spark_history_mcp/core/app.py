@@ -28,7 +28,8 @@ logger = logging.getLogger(__name__)
 
 
 def _emr_cookie_reauth(emr_client: EMRPersistentUIClient) -> str:
-    """Re-establish the EMR session and return a fresh Cookie header value."""
+    """Refresh the presigned URL, re-establish the EMR session, and return Cookie header."""
+    emr_client.get_presigned_url()
     emr_client.setup_http_session()
     return emr_client.cookie_header()
 
