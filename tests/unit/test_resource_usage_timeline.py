@@ -69,3 +69,62 @@ def test_executor_without_total_cores_counts_as_zero_cores():
 
     assert summary["peak_executors"] == 1
     assert summary["peak_cores"] == 0
+
+
+def _timeline_result(executors):
+    """Run the tool against a mocked client and return the whole result."""
+    client = MagicMock()
+    client.list_all_executors.return_value = executors
+    client.list_stages.return_value = []
+    with patch(
+        "spark_history_mcp.tools.tools.get_client_or_default", return_value=client
+    ):
+        return get_resource_usage_timeline("app-1", ctx=MagicMock())
+
+
+def test_timeline_reports_the_running_totals_it_computes():
+    """The tool returns the timeline, not only its summary."""
+    result = _timeline_result(
+        [
+            Executor(
+                id="1",
+                totalCores=4,
+                maxMemory=2 * GIB,
+                addTime="2026-01-01T00:00:00.000GMT",
+                removeTime="2026-01-01T00:02:00.000GMT",
+                removeReason="Executor killed by driver (idle).",
+            ),
+            Executor(
+                id="2",
+                totalCores=4,
+                maxMemory=2 * GIB,
+                addTime="2026-01-01T00:01:00.000GMT",
+                removeTime="2026-01-01T00:04:00.000GMT",
+                removeReason="Executor killed by driver (idle).",
+            ),
+            Executor(
+                id="3",
+                totalCores=4,
+                maxMemory=2 * GIB,
+                addTime="2026-01-01T00:03:00.000GMT",
+            ),
+        ]
+    )
+
+    timeline = result["timeline"]
+    assert [entry["event"]["type"] for entry in timeline] == [
+        "executor_add",
+        "executor_add",
+        "executor_remove",
+        "executor_add",
+        "executor_remove",
+    ]
+    assert [entry["active_executors"] for entry in timeline] == [1, 2, 1, 2, 1]
+    assert [entry["total_cores"] for entry in timeline] == [4, 8, 4, 8, 4]
+    assert [entry["total_memory_mb"] for entry in timeline] == [
+        2048,
+        4096,
+        2048,
+        4096,
+        2048,
+    ]
