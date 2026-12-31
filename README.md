@@ -82,12 +82,14 @@ spark-mcp
 | Tool | Description |
 |---|---|
 | `list_applications` | List applications with status, date, and limit filters; pass `app_id` for a single application with all attempts |
+| `get_spark_version` | Get the Spark version of the default or named History Server |
 
 #### Job & Stage Analysis
 
 | Tool | Description |
 |---|---|
 | `list_jobs` | List jobs with status/job-id filtering and sorting (e.g. slowest by duration) |
+| `get_job_details` | Fetch one job by application and job ID, with optional YARN attempt selection |
 | `list_stages` | List stages with status filtering and sorting |
 | `get_stage` | Stage detail with attempt and task metric distributions |
 | `list_stage_task_failures` | Failed tasks of a stage with full exception/stack trace error messages |
