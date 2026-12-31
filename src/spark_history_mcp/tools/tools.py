@@ -116,6 +116,19 @@ def _duration_ms(start: Any, end: Any) -> int:
     return int(_duration_seconds(start, end) * 1000)
 
 
+def _elapsed_seconds(start: Any, end: Any) -> float:
+    """Like ``_duration_seconds``, but a started job or stage with no end counts up to now."""
+    if not end:
+        start_dt = _parse_spark_datetime(start)
+        if start_dt:
+            return (datetime.now(start_dt.tzinfo) - start_dt).total_seconds()
+    return _duration_seconds(start, end)
+
+
+def _elapsed_ms(start: Any, end: Any) -> int:
+    return int(_elapsed_seconds(start, end) * 1000)
+
+
 # Lower number = shown first. Anything not listed sorts last, then by duration descending.
 _SQL_STATUS_PRIORITY = {"FAILED": 0, "RUNNING": 1, "COMPLETED": 2}
 _JOB_STATUS_PRIORITY = {"FAILED": 0, "RUNNING": 1, "UNKNOWN": 2, "SUCCEEDED": 3}
@@ -229,7 +242,7 @@ def _default_sort_jobs(jobs: List[Job]) -> List[Job]:
         jobs,
         key=lambda j: (
             _JOB_STATUS_PRIORITY.get(j.status, 99),
-            -_duration_ms(j.submission_time, j.completion_time),
+            -_elapsed_ms(j.submission_time, j.completion_time),
         ),
     )
 
@@ -238,7 +251,7 @@ def _sort_jobs(jobs: List[Job], sort_by: Optional[str]) -> List[Job]:
     if sort_by == "duration":
         return sorted(
             jobs,
-            key=lambda j: _duration_ms(j.submission_time, j.completion_time),
+            key=lambda j: _elapsed_ms(j.submission_time, j.completion_time),
             reverse=True,
         )
     if sort_by == "failed-tasks":
@@ -258,7 +271,7 @@ def _default_sort_stages(stages: List[StageData]) -> List[StageData]:
         stages,
         key=lambda s: (
             _STAGE_STATUS_PRIORITY.get(s.status, 99),
-            -_duration_ms(s.submission_time, s.completion_time),
+            -_elapsed_ms(s.submission_time, s.completion_time),
         ),
     )
 
@@ -267,7 +280,7 @@ def _sort_stages(stages: List[StageData], sort_by: Optional[str]) -> List[StageD
     if sort_by == "duration":
         return sorted(
             stages,
-            key=lambda s: _duration_ms(s.submission_time, s.completion_time),
+            key=lambda s: _elapsed_ms(s.submission_time, s.completion_time),
             reverse=True,
         )
     if sort_by == "failed-tasks":
@@ -2173,11 +2186,12 @@ def get_job_bottlenecks(
                     "stage_id": stage.stage_id,
                     "attempt_id": stage.attempt_id,
                     "name": stage.name,
-                    "duration_seconds": _duration_seconds(
+                    "duration_seconds": _elapsed_seconds(
                         stage.submission_time, stage.completion_time
                     ),
                     "task_count": stage.num_tasks,
                     "failed_tasks": stage.num_failed_tasks,
+                    "status": stage.status,
                 }
                 for stage in slowest_stages[:top_n]
             ],
@@ -2185,7 +2199,7 @@ def get_job_bottlenecks(
                 {
                     "job_id": job.job_id,
                     "name": job.name,
-                    "duration_seconds": _duration_seconds(
+                    "duration_seconds": _elapsed_seconds(
                         job.submission_time, job.completion_time
                     ),
                     "failed_tasks": job.num_failed_tasks,
